@@ -1,0 +1,693 @@
+-- Sprody — esquema PostgreSQL
+--
+-- En pgAdmin: crear la base "sprody", abrir Query Tool sobre esa base
+-- y ejecutar este archivo completo (F5).
+--
+-- Vuelve a crear el esquema desde cero. Si ya hay datos en estas tablas, los borra.
+-- Requiere PostgreSQL 13 o superior (gen_random_uuid).
+--
+-- Los NOTICE de "does not exist, skipping" en la primera corrida son normales:
+-- el script intenta borrar tablas que todavia no existen.
+
+-- En PostgreSQL 15+ el esquema public no queda elegido para crear objetos.
+CREATE SCHEMA IF NOT EXISTS public;
+GRANT USAGE, CREATE ON SCHEMA public TO CURRENT_USER;
+SET search_path TO public;
+
+BEGIN;
+
+DROP TABLE IF EXISTS posiciones CASCADE;
+DROP TABLE IF EXISTS pronosticos CASCADE;
+DROP TABLE IF EXISTS partidos CASCADE;
+DROP TABLE IF EXISTS rondas CASCADE;
+DROP TABLE IF EXISTS torneo_favoritos CASCADE;
+DROP TABLE IF EXISTS torneo_participantes CASCADE;
+DROP TABLE IF EXISTS torneo_supervisores CASCADE;
+DROP TABLE IF EXISTS torneo_equipos CASCADE;
+DROP TABLE IF EXISTS equipos CASCADE;
+DROP TABLE IF EXISTS torneo_reglas_puntuacion CASCADE;
+DROP TABLE IF EXISTS torneos CASCADE;
+DROP TABLE IF EXISTS reglas_puntuacion CASCADE;
+DROP TABLE IF EXISTS plantillas_puntuacion CASCADE;
+DROP TABLE IF EXISTS deportes CASCADE;
+DROP TABLE IF EXISTS usuario_roles CASCADE;
+DROP TABLE IF EXISTS usuarios CASCADE;
+DROP TABLE IF EXISTS roles CASCADE;
+
+DROP FUNCTION IF EXISTS fn_set_updated_at();
+DROP FUNCTION IF EXISTS fn_exigir_rol(uuid, text);
+DROP FUNCTION IF EXISTS fn_validar_torneo();
+DROP FUNCTION IF EXISTS fn_validar_ronda();
+DROP FUNCTION IF EXISTS fn_validar_torneo_equipo();
+DROP FUNCTION IF EXISTS fn_validar_nombre_equipo();
+DROP FUNCTION IF EXISTS fn_validar_partido();
+DROP FUNCTION IF EXISTS fn_validar_supervisor();
+DROP FUNCTION IF EXISTS fn_validar_pronostico();
+DROP FUNCTION IF EXISTS fn_validar_posicion();
+DROP FUNCTION IF EXISTS fn_borrar_posicion_al_salir();
+
+-- ---------------------------------------------------------------------------
+-- Identidad
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE roles (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nombre varchar(30) NOT NULL,
+  CONSTRAINT roles_nombre_uk UNIQUE (nombre),
+  CONSTRAINT roles_nombre_ck CHECK (
+    nombre IN ('superadmin', 'organizador', 'supervisor', 'jugador')
+  )
+);
+
+COMMENT ON TABLE roles IS 'Roles disponibles en la aplicacion.';
+
+CREATE TABLE usuarios (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  email varchar(255) NOT NULL,
+  password_hash text NOT NULL,
+  nombre varchar(120) NOT NULL,
+  activo boolean NOT NULL DEFAULT true,
+  debe_cambiar_password boolean NOT NULL DEFAULT false,
+  password_actualizado_en timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT usuarios_nombre_ck CHECK (char_length(btrim(nombre)) > 0)
+);
+
+COMMENT ON TABLE usuarios IS 'Cuentas de acceso. La clave provisoria del organizador la carga el superadmin y debe_cambiar_password obliga a cambiarla en el primer inicio de sesion.';
+COMMENT ON COLUMN usuarios.password_hash IS 'Hash de la contrasena. Nunca se guarda en texto plano.';
+COMMENT ON COLUMN usuarios.debe_cambiar_password IS 'True mientras la clave la haya definido el superadmin y el organizador no la haya cambiado.';
+
+CREATE UNIQUE INDEX usuarios_email_uk ON usuarios (lower(email));
+
+CREATE TABLE usuario_roles (
+  usuario_id uuid NOT NULL,
+  rol_id uuid NOT NULL,
+  asignado_en timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT usuario_roles_pk PRIMARY KEY (usuario_id, rol_id),
+  CONSTRAINT usuario_roles_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
+  CONSTRAINT usuario_roles_rol_id_fk FOREIGN KEY (rol_id) REFERENCES roles (id) ON DELETE RESTRICT
+);
+
+COMMENT ON TABLE usuario_roles IS 'Tabla intermedia entre usuarios y roles. Un usuario puede tener mas de un rol.';
+
+CREATE INDEX usuario_roles_rol_id_idx ON usuario_roles (rol_id);
+
+-- ---------------------------------------------------------------------------
+-- Catalogos
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE deportes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nombre varchar(80) NOT NULL,
+  tipo_marcador varchar(20) NOT NULL,
+  activo boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT deportes_tipo_marcador_ck CHECK (tipo_marcador IN ('goles', 'puntos', 'sets')),
+  CONSTRAINT deportes_nombre_ck CHECK (char_length(btrim(nombre)) > 0)
+);
+
+COMMENT ON TABLE deportes IS 'Catalogo de deportes con ABM del organizador. La baja es logica (activo = false).';
+COMMENT ON COLUMN deportes.tipo_marcador IS 'Define como se carga el resultado: goles, puntos o sets.';
+
+CREATE UNIQUE INDEX deportes_nombre_uk ON deportes (lower(nombre));
+
+CREATE TABLE plantillas_puntuacion (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nombre varchar(120) NOT NULL,
+  descripcion text,
+  activa boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT plantillas_puntuacion_nombre_ck CHECK (char_length(btrim(nombre)) > 0)
+);
+
+COMMENT ON TABLE plantillas_puntuacion IS 'Plantillas de puntuacion que define el administrador y sirven de base al crear un torneo.';
+
+CREATE TABLE reglas_puntuacion (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  plantilla_id uuid NOT NULL,
+  codigo varchar(40) NOT NULL,
+  puntos integer NOT NULL,
+  CONSTRAINT reglas_puntuacion_pk_codigo_uk UNIQUE (plantilla_id, codigo),
+  CONSTRAINT reglas_puntuacion_plantilla_id_fk FOREIGN KEY (plantilla_id) REFERENCES plantillas_puntuacion (id) ON DELETE CASCADE,
+  CONSTRAINT reglas_puntuacion_codigo_ck CHECK (codigo IN ('resultado_exacto', 'acierto_ganador')),
+  CONSTRAINT reglas_puntuacion_puntos_ck CHECK (puntos >= 0)
+);
+
+COMMENT ON TABLE reglas_puntuacion IS 'Puntos de cada acierto dentro de una plantilla.';
+
+-- ---------------------------------------------------------------------------
+-- Torneo
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE torneos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organizador_id uuid NOT NULL,
+  deporte_id uuid NOT NULL,
+  plantilla_id uuid,
+  nombre varchar(150) NOT NULL,
+  cantidad_rondas integer NOT NULL,
+  formato varchar(20) NOT NULL,
+  visibilidad varchar(20) NOT NULL,
+  ciudad varchar(120),
+  complejo varchar(150),
+  fecha_limite_pronosticos timestamptz,
+  criterio_desempate varchar(40) NOT NULL DEFAULT 'puntos_aciertos_fecha',
+  puestos_con_premio integer NOT NULL DEFAULT 0,
+  token_invitacion varchar(128),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT torneos_organizador_id_fk FOREIGN KEY (organizador_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
+  CONSTRAINT torneos_deporte_id_fk FOREIGN KEY (deporte_id) REFERENCES deportes (id) ON DELETE RESTRICT,
+  CONSTRAINT torneos_plantilla_id_fk FOREIGN KEY (plantilla_id) REFERENCES plantillas_puntuacion (id) ON DELETE SET NULL,
+  CONSTRAINT torneos_nombre_ck CHECK (char_length(btrim(nombre)) > 0),
+  CONSTRAINT torneos_cantidad_rondas_ck CHECK (cantidad_rondas >= 1),
+  CONSTRAINT torneos_formato_ck CHECK (formato IN ('liga', 'eliminacion', 'grupos')),
+  CONSTRAINT torneos_visibilidad_ck CHECK (visibilidad IN ('publico', 'privado')),
+  CONSTRAINT torneos_criterio_desempate_ck CHECK (criterio_desempate IN ('puntos_aciertos_fecha')),
+  CONSTRAINT torneos_puestos_con_premio_ck CHECK (puestos_con_premio >= 0),
+  CONSTRAINT torneos_token_invitacion_uk UNIQUE (token_invitacion)
+);
+
+COMMENT ON TABLE torneos IS 'Torneo creado por un organizador. cantidad_rondas fija cuantas rondas se generan al darlo de alta.';
+COMMENT ON COLUMN torneos.fecha_limite_pronosticos IS 'Si queda vacia, la aplicacion usa la fecha limite por defecto.';
+COMMENT ON COLUMN torneos.criterio_desempate IS 'puntos_aciertos_fecha: mas puntos, despues mas aciertos exactos, despues el pronostico cargado antes.';
+COMMENT ON COLUMN torneos.token_invitacion IS 'Link de invitacion de un torneo privado. En un torneo publico queda vacio.';
+
+CREATE INDEX torneos_organizador_id_idx ON torneos (organizador_id);
+CREATE INDEX torneos_deporte_id_idx ON torneos (deporte_id);
+CREATE INDEX torneos_plantilla_id_idx ON torneos (plantilla_id);
+CREATE INDEX torneos_visibilidad_idx ON torneos (visibilidad);
+CREATE INDEX torneos_ciudad_idx ON torneos (ciudad);
+CREATE INDEX torneos_nombre_lower_idx ON torneos (lower(nombre));
+
+CREATE TABLE torneo_reglas_puntuacion (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  torneo_id uuid NOT NULL,
+  codigo varchar(40) NOT NULL,
+  puntos integer NOT NULL,
+  CONSTRAINT torneo_reglas_puntuacion_codigo_uk UNIQUE (torneo_id, codigo),
+  CONSTRAINT torneo_reglas_puntuacion_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_reglas_puntuacion_codigo_ck CHECK (codigo IN ('resultado_exacto', 'acierto_ganador')),
+  CONSTRAINT torneo_reglas_puntuacion_puntos_ck CHECK (puntos >= 0)
+);
+
+COMMENT ON TABLE torneo_reglas_puntuacion IS 'Copia de las reglas de la plantilla al crear el torneo. Editar la plantilla no cambia torneos ya creados.';
+
+CREATE TABLE equipos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nombre varchar(120) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT equipos_nombre_ck CHECK (char_length(btrim(nombre)) > 0)
+);
+
+COMMENT ON TABLE equipos IS 'Equipo identificado solo por su nombre.';
+
+CREATE TABLE torneo_equipos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  torneo_id uuid NOT NULL,
+  equipo_id uuid NOT NULL,
+  usuario_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT torneo_equipos_torneo_equipo_uk UNIQUE (torneo_id, equipo_id),
+  CONSTRAINT torneo_equipos_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_equipos_equipo_id_fk FOREIGN KEY (equipo_id) REFERENCES equipos (id) ON DELETE RESTRICT,
+  CONSTRAINT torneo_equipos_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE SET NULL
+);
+
+COMMENT ON TABLE torneo_equipos IS 'Participacion de un equipo en un torneo. usuario_id queda vacio hasta asociar una persona al equipo.';
+COMMENT ON COLUMN torneo_equipos.usuario_id IS 'Reserva para asociar un usuario al equipo del torneo. Hoy no se usa.';
+
+CREATE INDEX torneo_equipos_equipo_id_idx ON torneo_equipos (equipo_id);
+CREATE INDEX torneo_equipos_usuario_id_idx ON torneo_equipos (usuario_id);
+
+CREATE TABLE torneo_supervisores (
+  torneo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  asignado_en timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT torneo_supervisores_pk PRIMARY KEY (torneo_id, usuario_id),
+  CONSTRAINT torneo_supervisores_usuario_id_uk UNIQUE (usuario_id),
+  CONSTRAINT torneo_supervisores_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_supervisores_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE torneo_supervisores IS 'Asignacion de un supervisor a un torneo. Cada supervisor pertenece a un solo torneo.';
+
+CREATE TABLE torneo_participantes (
+  torneo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  fecha_alta timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT torneo_participantes_pk PRIMARY KEY (torneo_id, usuario_id),
+  CONSTRAINT torneo_participantes_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_participantes_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE RESTRICT
+);
+
+COMMENT ON TABLE torneo_participantes IS 'Usuarios que juegan un torneo, por alta directa o por link de invitacion.';
+
+CREATE INDEX torneo_participantes_usuario_id_idx ON torneo_participantes (usuario_id);
+
+CREATE TABLE torneo_favoritos (
+  torneo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  marcado_en timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT torneo_favoritos_pk PRIMARY KEY (torneo_id, usuario_id),
+  CONSTRAINT torneo_favoritos_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_favoritos_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE torneo_favoritos IS 'Torneos marcados para mostrarlos primero en el listado del usuario.';
+
+CREATE INDEX torneo_favoritos_usuario_id_idx ON torneo_favoritos (usuario_id);
+
+-- ---------------------------------------------------------------------------
+-- Competencia
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE rondas (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  torneo_id uuid NOT NULL,
+  numero integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT rondas_torneo_numero_uk UNIQUE (torneo_id, numero),
+  CONSTRAINT rondas_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT rondas_numero_ck CHECK (numero >= 1)
+);
+
+COMMENT ON TABLE rondas IS 'Rondas generadas al crear el torneo, de 1 a cantidad_rondas. Los partidos se cargan despues, dentro de cada ronda.';
+
+CREATE TABLE partidos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  ronda_id uuid NOT NULL,
+  torneo_equipo_local_id uuid NOT NULL,
+  torneo_equipo_visitante_id uuid NOT NULL,
+  fecha timestamptz,
+  marcador_local integer,
+  marcador_visitante integer,
+  estado varchar(20) NOT NULL DEFAULT 'pendiente',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT partidos_ronda_id_fk FOREIGN KEY (ronda_id) REFERENCES rondas (id) ON DELETE CASCADE,
+  CONSTRAINT partidos_local_id_fk FOREIGN KEY (torneo_equipo_local_id) REFERENCES torneo_equipos (id) ON DELETE RESTRICT,
+  CONSTRAINT partidos_visitante_id_fk FOREIGN KEY (torneo_equipo_visitante_id) REFERENCES torneo_equipos (id) ON DELETE RESTRICT,
+  CONSTRAINT partidos_equipos_distintos_ck CHECK (torneo_equipo_local_id <> torneo_equipo_visitante_id),
+  CONSTRAINT partidos_estado_ck CHECK (estado IN ('pendiente', 'jugado')),
+  CONSTRAINT partidos_marcador_ck CHECK (
+    (
+      estado = 'pendiente'
+      AND marcador_local IS NULL
+      AND marcador_visitante IS NULL
+    )
+    OR (
+      estado = 'jugado'
+      AND marcador_local IS NOT NULL
+      AND marcador_visitante IS NOT NULL
+      AND marcador_local >= 0
+      AND marcador_visitante >= 0
+    )
+  )
+);
+
+COMMENT ON TABLE partidos IS 'Partido de una ronda entre dos equipos del mismo torneo.';
+
+CREATE INDEX partidos_ronda_id_idx ON partidos (ronda_id);
+CREATE INDEX partidos_local_id_idx ON partidos (torneo_equipo_local_id);
+CREATE INDEX partidos_visitante_id_idx ON partidos (torneo_equipo_visitante_id);
+
+CREATE TABLE pronosticos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  partido_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  cargado_por_usuario_id uuid NOT NULL,
+  marcador_local integer NOT NULL,
+  marcador_visitante integer NOT NULL,
+  puntos_obtenidos integer,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT pronosticos_partido_usuario_uk UNIQUE (partido_id, usuario_id),
+  CONSTRAINT pronosticos_partido_id_fk FOREIGN KEY (partido_id) REFERENCES partidos (id) ON DELETE CASCADE,
+  CONSTRAINT pronosticos_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
+  CONSTRAINT pronosticos_cargado_por_fk FOREIGN KEY (cargado_por_usuario_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
+  CONSTRAINT pronosticos_marcador_ck CHECK (marcador_local >= 0 AND marcador_visitante >= 0),
+  CONSTRAINT pronosticos_puntos_ck CHECK (puntos_obtenidos IS NULL OR puntos_obtenidos >= 0)
+);
+
+COMMENT ON TABLE pronosticos IS 'Pronostico de un jugador para un partido. created_at desempata cuando hay igualdad de puntos y aciertos.';
+COMMENT ON COLUMN pronosticos.usuario_id IS 'Jugador al que corresponde el pronostico.';
+COMMENT ON COLUMN pronosticos.cargado_por_usuario_id IS 'Quien lo cargo: el propio jugador o el supervisor del torneo.';
+COMMENT ON COLUMN pronosticos.puntos_obtenidos IS 'Se completa cuando el partido pasa a jugado.';
+
+CREATE INDEX pronosticos_usuario_id_idx ON pronosticos (usuario_id);
+CREATE INDEX pronosticos_cargado_por_idx ON pronosticos (cargado_por_usuario_id);
+
+CREATE TABLE posiciones (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  torneo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  puntos integer NOT NULL DEFAULT 0,
+  aciertos integer NOT NULL DEFAULT 0,
+  puesto integer,
+  recibe_premio boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT posiciones_torneo_usuario_uk UNIQUE (torneo_id, usuario_id),
+  CONSTRAINT posiciones_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT posiciones_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
+  CONSTRAINT posiciones_puntos_ck CHECK (puntos >= 0),
+  CONSTRAINT posiciones_aciertos_ck CHECK (aciertos >= 0),
+  CONSTRAINT posiciones_puesto_ck CHECK (puesto IS NULL OR puesto >= 1)
+);
+
+COMMENT ON TABLE posiciones IS 'Tabla de posiciones del torneo. Se recalcula al cargar el resultado de un partido.';
+COMMENT ON COLUMN posiciones.aciertos IS 'Aciertos de resultado exacto. Segundo criterio de desempate.';
+COMMENT ON COLUMN posiciones.recibe_premio IS 'True si el puesto esta dentro de puestos_con_premio del torneo.';
+
+CREATE INDEX posiciones_usuario_id_idx ON posiciones (usuario_id);
+
+-- ---------------------------------------------------------------------------
+-- Reglas que cruzan tablas
+-- ---------------------------------------------------------------------------
+
+CREATE FUNCTION fn_set_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_exigir_rol(p_usuario_id uuid, p_rol text)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM usuario_roles ur
+    JOIN roles r ON r.id = ur.rol_id
+    WHERE ur.usuario_id = p_usuario_id
+      AND r.nombre = p_rol
+  ) THEN
+    RAISE EXCEPTION 'El usuario % no tiene el rol %', p_usuario_id, p_rol;
+  END IF;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_torneo()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM fn_exigir_rol(NEW.organizador_id, 'organizador');
+
+  IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.deporte_id IS DISTINCT FROM OLD.deporte_id) THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM deportes WHERE id = NEW.deporte_id AND activo
+    ) THEN
+      RAISE EXCEPTION 'El deporte no esta disponible';
+    END IF;
+  END IF;
+
+  IF NEW.plantilla_id IS NOT NULL
+     AND (TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.plantilla_id IS DISTINCT FROM OLD.plantilla_id)) THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM plantillas_puntuacion WHERE id = NEW.plantilla_id AND activa
+    ) THEN
+      RAISE EXCEPTION 'La plantilla de puntuacion no esta disponible';
+    END IF;
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND NEW.cantidad_rondas < OLD.cantidad_rondas THEN
+    IF EXISTS (
+      SELECT 1
+      FROM rondas
+      WHERE torneo_id = NEW.id
+        AND numero > NEW.cantidad_rondas
+    ) THEN
+      RAISE EXCEPTION 'No se puede bajar la cantidad de rondas por debajo de una ronda ya creada';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_ronda()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  max_rondas integer;
+BEGIN
+  SELECT cantidad_rondas
+  INTO max_rondas
+  FROM torneos
+  WHERE id = NEW.torneo_id;
+
+  IF NEW.numero > max_rondas THEN
+    RAISE EXCEPTION 'La ronda % supera la cantidad de rondas del torneo (%)', NEW.numero, max_rondas;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_torneo_equipo()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM torneo_equipos te
+    JOIN equipos existente ON existente.id = te.equipo_id
+    JOIN equipos nuevo ON nuevo.id = NEW.equipo_id
+    WHERE te.torneo_id = NEW.torneo_id
+      AND te.id <> NEW.id
+      AND lower(existente.nombre) = lower(nuevo.nombre)
+  ) THEN
+    RAISE EXCEPTION 'Ese nombre de equipo ya esta en el torneo';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_nombre_equipo()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM torneo_equipos te
+    JOIN torneo_equipos otro
+      ON otro.torneo_id = te.torneo_id
+     AND otro.id <> te.id
+    JOIN equipos otro_equipo ON otro_equipo.id = otro.equipo_id
+    WHERE te.equipo_id = NEW.id
+      AND lower(otro_equipo.nombre) = lower(NEW.nombre)
+  ) THEN
+    RAISE EXCEPTION 'Ese nombre de equipo ya esta en el torneo';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_partido()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  torneo_de_ronda uuid;
+  torneo_local uuid;
+  torneo_visitante uuid;
+BEGIN
+  SELECT torneo_id INTO torneo_de_ronda FROM rondas WHERE id = NEW.ronda_id;
+  SELECT torneo_id INTO torneo_local FROM torneo_equipos WHERE id = NEW.torneo_equipo_local_id;
+  SELECT torneo_id INTO torneo_visitante FROM torneo_equipos WHERE id = NEW.torneo_equipo_visitante_id;
+
+  IF torneo_local IS DISTINCT FROM torneo_de_ronda
+     OR torneo_visitante IS DISTINCT FROM torneo_de_ronda THEN
+    RAISE EXCEPTION 'Los dos equipos deben pertenecer al torneo de la ronda';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM partidos
+    WHERE ronda_id = NEW.ronda_id
+      AND id <> NEW.id
+      AND (
+        torneo_equipo_local_id IN (NEW.torneo_equipo_local_id, NEW.torneo_equipo_visitante_id)
+        OR torneo_equipo_visitante_id IN (NEW.torneo_equipo_local_id, NEW.torneo_equipo_visitante_id)
+      )
+  ) THEN
+    RAISE EXCEPTION 'Un equipo no puede jugar mas de un partido en la misma ronda';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_supervisor()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  PERFORM fn_exigir_rol(NEW.usuario_id, 'supervisor');
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_pronostico()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  torneo_del_partido uuid;
+BEGIN
+  PERFORM fn_exigir_rol(NEW.usuario_id, 'jugador');
+
+  SELECT r.torneo_id
+  INTO torneo_del_partido
+  FROM partidos p
+  JOIN rondas r ON r.id = p.ronda_id
+  WHERE p.id = NEW.partido_id;
+
+  IF NEW.cargado_por_usuario_id <> NEW.usuario_id
+     AND NOT EXISTS (
+       SELECT 1
+       FROM torneo_supervisores
+       WHERE torneo_id = torneo_del_partido
+         AND usuario_id = NEW.cargado_por_usuario_id
+     ) THEN
+    RAISE EXCEPTION 'El pronostico solo puede cargarlo el jugador o el supervisor del torneo';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM torneo_participantes
+    WHERE torneo_id = torneo_del_partido
+      AND usuario_id = NEW.usuario_id
+  ) THEN
+    RAISE EXCEPTION 'El jugador no participa de ese torneo';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_validar_posicion()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM torneo_participantes
+    WHERE torneo_id = NEW.torneo_id
+      AND usuario_id = NEW.usuario_id
+  ) THEN
+    RAISE EXCEPTION 'La posicion corresponde a un participante del torneo';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION fn_borrar_posicion_al_salir()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  DELETE FROM posiciones
+  WHERE torneo_id = OLD.torneo_id
+    AND usuario_id = OLD.usuario_id;
+
+  RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER usuarios_set_updated_at
+  BEFORE UPDATE ON usuarios
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER deportes_set_updated_at
+  BEFORE UPDATE ON deportes
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER plantillas_puntuacion_set_updated_at
+  BEFORE UPDATE ON plantillas_puntuacion
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER torneos_set_updated_at
+  BEFORE UPDATE ON torneos
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER torneos_validar
+  BEFORE INSERT OR UPDATE ON torneos
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_torneo();
+
+CREATE TRIGGER equipos_set_updated_at
+  BEFORE UPDATE ON equipos
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER equipos_validar_nombre
+  BEFORE UPDATE OF nombre ON equipos
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_nombre_equipo();
+
+CREATE TRIGGER torneo_equipos_validar
+  BEFORE INSERT OR UPDATE ON torneo_equipos
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_torneo_equipo();
+
+CREATE TRIGGER torneo_supervisores_validar
+  BEFORE INSERT OR UPDATE ON torneo_supervisores
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_supervisor();
+
+CREATE TRIGGER rondas_validar
+  BEFORE INSERT OR UPDATE ON rondas
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_ronda();
+
+CREATE TRIGGER partidos_set_updated_at
+  BEFORE UPDATE ON partidos
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER partidos_validar
+  BEFORE INSERT OR UPDATE ON partidos
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_partido();
+
+CREATE TRIGGER pronosticos_set_updated_at
+  BEFORE UPDATE ON pronosticos
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER pronosticos_validar
+  BEFORE INSERT OR UPDATE ON pronosticos
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_pronostico();
+
+CREATE TRIGGER posiciones_set_updated_at
+  BEFORE UPDATE ON posiciones
+  FOR EACH ROW EXECUTE PROCEDURE fn_set_updated_at();
+
+CREATE TRIGGER posiciones_validar
+  BEFORE INSERT OR UPDATE ON posiciones
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_posicion();
+
+CREATE TRIGGER torneo_participantes_borrar_posicion
+  AFTER DELETE ON torneo_participantes
+  FOR EACH ROW EXECUTE PROCEDURE fn_borrar_posicion_al_salir();
+
+-- ---------------------------------------------------------------------------
+-- Datos iniciales
+-- ---------------------------------------------------------------------------
+
+INSERT INTO roles (id, nombre) VALUES
+  ('11111111-1111-4111-8111-111111111111', 'superadmin'),
+  ('22222222-2222-4222-8222-222222222222', 'organizador'),
+  ('33333333-3333-4333-8333-333333333333', 'supervisor'),
+  ('44444444-4444-4444-8444-444444444444', 'jugador');
+
+COMMIT;
