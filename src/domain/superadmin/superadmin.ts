@@ -7,8 +7,19 @@ export class SuperAdmin extends User {
         id: UUID,
         name: string,
         email: string,
-        password: string,
+        passwordHash: string,
+        active: boolean,
+        mustChangePassword: boolean,
+        passwordUpdatedAt: Date | null,
     ) {
-        super(id, name, email, password);
+        super(
+            id,
+            name,
+            email,
+            passwordHash,
+            active,
+            mustChangePassword,
+            passwordUpdatedAt,
+        );
     }
 }
