@@ -6,6 +6,8 @@ El script que crea estas tablas está en [schema.sql](./schema.sql).
 erDiagram
   roles ||--o{ usuario_roles : asigna
   usuarios ||--o{ usuario_roles : tiene
+  usuarios ||--o{ sesiones : abre
+  usuarios ||--o{ recuperaciones_password : solicita
 
   usuarios ||--o{ torneos : organiza
   deportes ||--o{ torneos : clasifica
@@ -46,6 +48,11 @@ erDiagram
     string email UK
     string password_hash
     string nombre
+    string apellido
+    date fecha_nacimiento
+    int pais_id
+    int provincia_id
+    int ciudad_id
     boolean activo
     boolean debe_cambiar_password
     timestamp password_actualizado_en
@@ -54,6 +61,22 @@ erDiagram
   usuario_roles {
     uuid usuario_id FK
     uuid rol_id FK
+  }
+
+  sesiones {
+    uuid id PK
+    uuid usuario_id FK
+    string refresh_token_hash UK
+    timestamp expira_en
+    timestamp revocada_en
+  }
+
+  recuperaciones_password {
+    uuid id PK
+    uuid usuario_id FK
+    string token_hash UK
+    timestamp expira_en
+    timestamp usado_en
   }
 
   deportes {

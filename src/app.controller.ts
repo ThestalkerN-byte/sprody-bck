@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from './auth/public.decorator.js';
 import { AppService } from './app.service.js';
 
 @ApiTags('app')
@@ -7,6 +8,7 @@ import { AppService } from './app.service.js';
 export class AppController {
   constructor(private readonly appService: AppService) {}
 
+  @Public()
   @Get()
   @ApiOperation({ summary: 'Comprueba que la API está en marcha' })
   @ApiOkResponse({
