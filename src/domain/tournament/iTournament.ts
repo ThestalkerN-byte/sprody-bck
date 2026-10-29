@@ -1,0 +1,22 @@
+import { UUID } from "crypto";
+
+export type TournamentFormat = "liga" | "eliminacion" | "grupos";
+export type TournamentVisibility = "publico" | "privado";
+export type TieBreakCriterion = "puntos_aciertos_fecha";
+
+export interface ITournament {
+    readonly id: UUID;
+    readonly organizerId: UUID;
+    readonly sportId: UUID;
+    readonly templateId: UUID | null;
+    readonly name: string;
+    readonly roundCount: number;
+    readonly format: TournamentFormat;
+    readonly visibility: TournamentVisibility;
+    readonly city: string | null;
+    readonly venue: string | null;
+    readonly predictionDeadline: Date | null;
+    readonly tieBreakCriterion: TieBreakCriterion;
+    readonly prizePlaces: number;
+    readonly invitationToken: string | null;
+}
