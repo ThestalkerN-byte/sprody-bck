@@ -1,18 +1,37 @@
 import 'dotenv/config';
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { validationExceptionFactory } from './auth/validation-exception.js';
+import { loadAuthConfig } from './infrastructure/security/auth.config.js';
 
 async function bootstrap() {
+  const authConfig = loadAuthConfig();
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
   });
   app.enableShutdownHooks();
+  app.use(cookieParser());
+  app.enableCors({
+    origin: authConfig.frontendOrigin,
+    credentials: true,
+  });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      exceptionFactory: validationExceptionFactory,
+    }),
+  );
 
   const config = new DocumentBuilder()
     .setTitle('Sprody')
     .setDescription('API del backend de Sprody')
     .setVersion('0.0.1')
+    .addBearerAuth()
     .build();
   const documentFactory = () => SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, documentFactory);

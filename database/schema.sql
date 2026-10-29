@@ -30,6 +30,8 @@ DROP TABLE IF EXISTS torneos CASCADE;
 DROP TABLE IF EXISTS reglas_puntuacion CASCADE;
 DROP TABLE IF EXISTS plantillas_puntuacion CASCADE;
 DROP TABLE IF EXISTS deportes CASCADE;
+DROP TABLE IF EXISTS recuperaciones_password CASCADE;
+DROP TABLE IF EXISTS sesiones CASCADE;
 DROP TABLE IF EXISTS usuario_roles CASCADE;
 DROP TABLE IF EXISTS usuarios CASCADE;
 DROP TABLE IF EXISTS roles CASCADE;
@@ -66,17 +68,31 @@ CREATE TABLE usuarios (
   email varchar(255) NOT NULL,
   password_hash text NOT NULL,
   nombre varchar(120) NOT NULL,
+  apellido varchar(120),
+  fecha_nacimiento date,
+  pais_id integer,
+  provincia_id integer,
+  ciudad_id integer,
   activo boolean NOT NULL DEFAULT true,
   debe_cambiar_password boolean NOT NULL DEFAULT false,
   password_actualizado_en timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT usuarios_nombre_ck CHECK (char_length(btrim(nombre)) > 0)
+  CONSTRAINT usuarios_nombre_ck CHECK (char_length(btrim(nombre)) > 0),
+  CONSTRAINT usuarios_apellido_ck CHECK (
+    apellido IS NULL OR char_length(btrim(apellido)) > 0
+  ),
+  CONSTRAINT usuarios_fecha_nacimiento_ck CHECK (
+    fecha_nacimiento IS NULL OR fecha_nacimiento < CURRENT_DATE
+  )
 );
 
-COMMENT ON TABLE usuarios IS 'Cuentas de acceso. La clave provisoria del organizador la carga el superadmin y debe_cambiar_password obliga a cambiarla en el primer inicio de sesion.';
-COMMENT ON COLUMN usuarios.password_hash IS 'Hash de la contrasena. Nunca se guarda en texto plano.';
+COMMENT ON TABLE usuarios IS 'Cuentas de acceso. La clave provisoria del organizador la carga el superadmin y debe_cambiar_password obliga a cambiarla en el primer inicio de sesion. Apellido, nacimiento y ubicacion los exige el registro publico.';
+COMMENT ON COLUMN usuarios.password_hash IS 'Hash Argon2id de la contrasena. Nunca se guarda en texto plano.';
 COMMENT ON COLUMN usuarios.debe_cambiar_password IS 'True mientras la clave la haya definido el superadmin y el organizador no la haya cambiado.';
+COMMENT ON COLUMN usuarios.pais_id IS 'Id de pais de Countries States Cities Database. No hay tabla local de paises.';
+COMMENT ON COLUMN usuarios.provincia_id IS 'Id de provincia de Countries States Cities Database.';
+COMMENT ON COLUMN usuarios.ciudad_id IS 'Id de ciudad de Countries States Cities Database.';
 
 CREATE UNIQUE INDEX usuarios_email_uk ON usuarios (lower(email));
 
@@ -92,6 +108,36 @@ CREATE TABLE usuario_roles (
 COMMENT ON TABLE usuario_roles IS 'Tabla intermedia entre usuarios y roles. Un usuario puede tener mas de un rol.';
 
 CREATE INDEX usuario_roles_rol_id_idx ON usuario_roles (rol_id);
+
+CREATE TABLE sesiones (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  usuario_id uuid NOT NULL,
+  refresh_token_hash text NOT NULL,
+  expira_en timestamptz NOT NULL,
+  revocada_en timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT sesiones_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
+  CONSTRAINT sesiones_refresh_token_hash_uk UNIQUE (refresh_token_hash)
+);
+
+COMMENT ON TABLE sesiones IS 'Sesiones de refresh. El token en claro viaja en cookie; aca se guarda su SHA-256. Logout y rotacion ponen revocada_en.';
+
+CREATE INDEX sesiones_usuario_id_idx ON sesiones (usuario_id);
+
+CREATE TABLE recuperaciones_password (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  usuario_id uuid NOT NULL,
+  token_hash text NOT NULL,
+  expira_en timestamptz NOT NULL,
+  usado_en timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT recuperaciones_password_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
+  CONSTRAINT recuperaciones_password_token_hash_uk UNIQUE (token_hash)
+);
+
+COMMENT ON TABLE recuperaciones_password IS 'Tokens de un solo uso para restablecer la contrasena. Se guarda el hash, no el token.';
+
+CREATE INDEX recuperaciones_password_usuario_id_idx ON recuperaciones_password (usuario_id);
 
 -- ---------------------------------------------------------------------------
 -- Catalogos
