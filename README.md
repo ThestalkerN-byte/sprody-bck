@@ -1,114 +1,224 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Sprody backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API de Sprody en NestJS. Esta guía deja la base local lista y después levanta el backend.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Requisitos
 
-## Description
+- Node.js 22 o superior
+- PostgreSQL 13 o superior (en este proyecto se usa PostgreSQL 18 con pgAdmin)
+- npm
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## 1. Instalar dependencias
 
-## Project setup
+En la raíz del repositorio:
 
 ```bash
-$ yarn install
+npm install --legacy-peer-deps
 ```
 
-## Compile and run the project
+`--legacy-peer-deps` hace falta porque una dependencia del proyecto todavía no declara compatibilidad con NestJS 12. Sin ese flag, `npm install` puede cortar por un conflicto de versiones.
+
+## 2. Crear la base local
+
+### 2.1. Crear la base `sprody`
+
+En pgAdmin:
+
+1. Conectate al servidor local (host `localhost`, puerto `5432`).
+2. Clic derecho en **Databases** → **Create** → **Database**.
+3. Nombre: `sprody`.
+4. Guardá.
+
+La base tiene que existir antes de correr el script. El script no la crea: crea las tablas adentro.
+
+Desde la terminal, si `psql` está en el PATH:
 
 ```bash
-# development
-$ yarn run start
-
-# watch mode
-$ yarn run start:dev
-
-# production mode
-$ yarn run start:prod
+psql -h localhost -p 5432 -U postgres -c "CREATE DATABASE sprody;"
 ```
 
-## Run tests
+En la instalación de PostgreSQL 18 para macOS, `psql` suele estar en `/Library/PostgreSQL/18/bin/psql`. Si el comando no se encuentra, usá esa ruta o seguí por pgAdmin.
+
+Si la base ya existe, este paso se salta. `CREATE DATABASE` falla si `sprody` ya está creada.
+
+### 2.2. Ejecutar el esquema
+
+El archivo es [database/schema.sql](database/schema.sql).
+
+En pgAdmin:
+
+1. Clic derecho sobre la base **sprody** → **Query Tool**.
+2. Abrí `database/schema.sql`.
+3. Ejecutá el archivo completo (F5).
+
+Por terminal:
 
 ```bash
-# unit tests
-$ yarn run test
-
-# e2e tests
-$ yarn run test:e2e
-
-# test coverage
-$ yarn run test:cov
+psql -h localhost -p 5432 -U postgres -d sprody -f database/schema.sql
 ```
 
-## Deployment
+El script vuelve a crear el esquema desde cero. Si esas tablas ya tienen datos, los borra. Los avisos `does not exist, skipping` de la primera corrida son normales: intenta borrar tablas que todavía no existen.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Al terminar quedan, entre otras, `roles`, `usuarios`, `sesiones` y `recuperaciones_password`, y los cuatro roles: `superadmin`, `organizador`, `supervisor` y `jugador`.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+Países, provincias y ciudades no se cargan en PostgreSQL. El backend los lee de la librería `@countrystatecity/countries` ([Countries States Cities Database](https://github.com/dr5hn/countries-states-cities-database)). En `usuarios` solo se guardan los ids numéricos que devuelve esa librería.
+
+## 3. Configurar la conexión y la autenticación
+
+Copiá el ejemplo y completalo. `.env` no se commitea.
 
 ```bash
-$ yarn install -g @nestjs/mau
-$ mau deploy
+cp .env.example .env
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Variables de la base:
 
-## Observability
+```env
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=sprody
+DB_USER=postgres
+DB_PASSWORD=la-clave-de-tu-usuario-postgres
+DB_POOL_MAX=5
+```
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+`DB_PASSWORD` no puede quedar vacía. Es la clave del usuario de PostgreSQL, no una clave de la aplicación.
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+Variables de autenticación:
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+```env
+JWT_ACCESS_SECRET=
+JWT_ACCESS_TTL=15m
+JWT_REFRESH_TTL=7d
+COOKIE_SECURE=false
+COOKIE_SAMESITE=lax
+FRONTEND_ORIGIN=http://localhost:5173
+```
 
-## Resources
+`JWT_ACCESS_SECRET` tiene que tener al menos 16 caracteres. Podés generar uno así:
 
-Check out a few resources that may come in handy when working with NestJS:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observer](https://observer.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+Pegá el resultado en `JWT_ACCESS_SECRET`. Cada integrante usa su propio secreto local.
 
-## Support
+`FRONTEND_ORIGIN` es el origen del front. El backend acepta cookies solo desde ese origen. En local, con el front en Vite, dejá `http://localhost:5173`.
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+`COOKIE_SECURE=false` corresponde a HTTP local. En HTTPS tiene que ser `true`.
 
-## Stay in touch
+## 4. Levantar el backend
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+```bash
+npm run start:dev
+```
 
-## License
+La API queda en `http://localhost:3000`. Si `PORT` está definido en el entorno, usa ese puerto.
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Al arrancar tiene que loguear la conexión a PostgreSQL. Si falta una variable, el proceso termina con el nombre de la variable que falta.
+
+Swagger, con los endpoints y el esquema de cada cuerpo, está en:
+
+[http://localhost:3000/api](http://localhost:3000/api)
+
+Para comprobar que el proceso responde:
+
+```bash
+curl http://localhost:3000/
+```
+
+La respuesta es `Hello World!`.
+
+Otros comandos:
+
+```bash
+npm run start      # una sola vez, sin recargar al guardar
+npm run build
+npm run start:prod # usa el build de dist/
+npm test
+npm run test:e2e
+```
+
+## 5. Usar la API
+
+El registro y el login devuelven el access token en el cuerpo y lo dejan también en cookies `HttpOnly`:
+
+- `sprody_access`: JWT de acceso, 15 minutos, cookie en todo el sitio.
+- `sprody_refresh`: token opaco de 7 días, cookie solo en rutas `/auth`. En la base se guarda su SHA-256.
+
+Desde un navegador o el front, las llamadas tienen que ir con credenciales (`credentials: 'include'`). También se puede mandar `Authorization: Bearer <accessToken>`.
+
+### Catálogo para el registro
+
+| Método | Ruta | Uso |
+|---|---|---|
+| `GET` | `/geo/paises` | Países |
+| `GET` | `/geo/paises/:paisId/provincias` | Provincias de ese país |
+| `GET` | `/geo/paises/:paisId/provincias/:provinciaId/ciudades` | Ciudades de esa provincia |
+
+Cada ítem es `{ "id": 11, "nombre": "Argentina" }`. El `id` es el número de la librería. La ciudad se pide con el país y la provincia porque la librería resuelve las ciudades con esos dos datos.
+
+Estos GET son públicos.
+
+### Autenticación
+
+| Método | Ruta | Uso |
+|---|---|---|
+| `POST` | `/auth/register` | Alta de jugador e inicio de sesión |
+| `POST` | `/auth/login` | Inicio de sesión |
+| `POST` | `/auth/logout` | Cierra la sesión y revoca el refresh |
+| `POST` | `/auth/refresh` | Rota el refresh y emite un access token nuevo |
+| `POST` | `/auth/forgot-password` | Pide el token para restablecer la contraseña |
+| `POST` | `/auth/reset-password` | Define la clave nueva con ese token |
+| `POST` | `/auth/change-password` | Cambio con la sesión abierta |
+| `GET` | `/auth/me` | Usuario de la sesión |
+
+Registro. `paisId`, `provinciaId` y `ciudadId` son los ids del catálogo. La contraseña necesita al menos 8 caracteres, una letra y un número.
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:3000/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "nombre": "Ana",
+    "apellido": "Lopez",
+    "email": "ana@sprody.test",
+    "paisId": 11,
+    "provinciaId": 3642,
+    "ciudadId": 653,
+    "fechaNacimiento": "2000-01-15",
+    "contrasena": "Secreta1",
+    "confirmarContrasena": "Secreta1"
+  }'
+```
+
+En ese ejemplo, `11` es Argentina, `3642` es Córdoba y `653` es Alta Gracia. Para otro lugar, tomá un país de `GET /geo/paises`, una provincia de ese país y una ciudad de esa provincia. Si la provincia no pertenece al país, o la ciudad no pertenece a la provincia, la API responde 400.
+
+Si falta nombre, apellido, país, provincia, ciudad o fecha de nacimiento, el campo vuelve con `"message": "Es obligatorio"`.
+
+Login:
+
+```bash
+curl -i -c cookies.txt -X POST http://localhost:3000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ana@sprody.test","contrasena":"Secreta1"}'
+```
+
+La respuesta 201 del registro y la 200 del login incluyen `accessToken` y `user`. Las cookies quedan en `cookies.txt` para los `curl` siguientes (`-b cookies.txt`).
+
+Cambio de contraseña ya logueado:
+
+```bash
+curl -b cookies.txt -X POST http://localhost:3000/auth/change-password \
+  -H 'Content-Type: application/json' \
+  -d '{"contrasenaActual":"Secreta1","contrasenaNueva":"NuevaClave1"}'
+```
+
+Si la cuenta tiene `debe_cambiar_password` (clave provisoria cargada por un administrador), el login entra, pero el resto de las rutas autenticadas responde 403 hasta que se cambie la contraseña. Mientras tanto se puede llamar a `GET /auth/me`, `POST /auth/change-password` y `POST /auth/logout`.
+
+Recuperación de contraseña: `POST /auth/forgot-password` con `{ "email": "..." }` responde siempre el mismo texto, exista o no la cuenta. El token de un solo uso dura 30 minutos y, hasta que haya envío de mail, se imprime en la consola del servidor. Después se envía a `POST /auth/reset-password` con `token`, `contrasena` y `confirmarContrasena`.
+
+Logout:
+
+```bash
+curl -b cookies.txt -X POST http://localhost:3000/auth/logout
+```
