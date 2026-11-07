@@ -82,7 +82,7 @@ Implementado:
 | `POST /torneos/:torneoId/invitacion` | ADMIN (organizador del torneo) | 201 `{token, ruta}`; regenerar invalida el link anterior; 409 si el torneo es público |
 | `GET /torneos/invitacion/:token` | cualquier rol autenticado | `{torneoId, nombre, redirigirA}`; 404 si el token no existe |
 
-`SADMIN` pasa todas. `POST /torneos` y `PATCH /torneos/:torneoId` siguen respondiendo 501.
+`SADMIN` pasa todas. Alta y edición de torneos están en la sección 9.
 
 Link de invitación (`token_invitacion`, resuelto): en un torneo privado **solo redirige** al torneo; **no da ingreso**, entrar sigue exigiendo `POST /torneos/:torneoId/unirse` (solicitud pendiente). **Solo el organizador del torneo (y el SADMIN)** puede generarlo; un supervisor no. Regenerarlo reemplaza el token y deja inválido el anterior. Casos de uso `GenerateInvitationLink` y `ResolveInvitationLink`; `TorneosModule` instancia `TokenService` por su cuenta porque `AuthModule` no exporta `TokenIssuer`.
 
@@ -90,7 +90,33 @@ Link de invitación (`token_invitacion`, resuelto): en un torneo privado **solo 
 
 Regla de negocio: dentro de la edición de usuarios hay un método **solo para `SADMIN`** que reemplaza los roles de un usuario.
 
-- Ruta: `PATCH /usuarios/:usuarioId/roles`, body `{ "roles": ["ADMIN", ...] }`, respuesta `{ id, email, roles }`. `PATCH /usuarios/:id` para otros campos del perfil queda para otra tarea.
+- Ruta: `PATCH /usuarios/:usuarioId/roles`, body `{ "roles": ["ADMIN", ...] }`, respuesta `{ id, email, roles }`.
 - Caso de uso `UpdateUserRoles` (`src/application/users/`): roles no vacíos, sin repetidos y dentro de `SADMIN|ADMIN|SUPERVISOR|JUGADOR|INVITADO` (400); usuario inexistente 404; no-SADMIN 403; un `SADMIN` no puede quitarse a sí mismo el rol `SADMIN` (409). El reemplazo corre en una transacción (`RoleRepository.replaceForUser`).
 - HTTP en `src/usuarios/` (`UsuariosModule`, `UserErrorFilter`).
-- Pendiente: todavía no hay forma de asignar supervisores a un torneo (`torneo_supervisores`); tener el rol `SUPERVISOR` solo habilita las rutas.
+- Los supervisores de un torneo se asignan con `POST /torneos/:torneoId/supervisores` (sección 10); tener el rol `SUPERVISOR` solo habilita las rutas.
+
+## 8. Edición de perfil
+
+- Ruta: `PATCH /usuarios/:usuarioId`, body parcial con `nombre`, `apellido`, `fechaNacimiento` (`YYYY-MM-DD`) y la ubicación `paisId`/`provinciaId`/`ciudadId` (los tres juntos). Respuesta 200 con el formato público de `auth.presenter` (`toPublicUser`).
+- Autorización en el caso de uso `UpdateUserProfile` (`src/application/users/`), no con `@Roles`: el propio usuario o `SADMIN`; cualquier otro recibe 403 (antes de comprobar existencia); `SADMIN` con id inexistente recibe 404.
+- Mismas validaciones que el registro (helpers `pushName` y `parsePastBirthDate` en `src/application/auth/validation.ts`, `GeoRepository.locationExists`); `nombre`, `apellido` y `fechaNacimiento` no admiten `null`; un body sin campos editables es 400. `email`, contraseña, roles, `activo` y `debe_cambiar_password` no son editables (400 por `forbidNonWhitelisted`).
+- Persistencia: `UserRepository.updateProfile(id, patch)` hace un `UPDATE` solo de las columnas presentes; `updated_at` lo mantiene el trigger.
+- Fuera de alcance: cambiar `activo` (desactivar cuentas) y auditoría de cambios.
+
+## 9. Creación y gestión de torneos
+
+- `POST /torneos` (ADMIN/SADMIN, 201): crea el torneo con el usuario autenticado como organizador (no hay `organizadorId`). Obligatorios: `nombre` (hasta 150), `deporteId`, `formato` (`liga|eliminacion|grupos`), `visibilidad` (`publico|privado`), `cantidadRondas` (1 a 100). Opcionales: `plantillaId`, `ciudad` (120), `complejo` (150), `fechaLimitePronosticos` (ISO, futura), `criterioDesempate` (`puntos_aciertos_fecha`), `puestosConPremio` (>= 0, default 0). Un SUPERVISOR o JUGADOR recibe 403.
+- En una sola transacción (`PgTournamentRepository.create`) se inserta el torneo, se copian las reglas de la plantilla a `torneo_reglas_puntuacion` y se generan las rondas 1..N. Sin plantilla el torneo queda sin reglas. El torneo nace sin `token_invitacion` (público o privado); el link se genera con `POST /torneos/:torneoId/invitacion`.
+- `PATCH /torneos/:torneoId` (200): parcial, solo el organizador o un SADMIN (otro ADMIN y SUPERVISOR 403, inexistente 404, body vacío 400). `ciudad`, `complejo` y `fechaLimitePronosticos` aceptan `null`. No se puede cambiar `plantillaId` ni las reglas.
+- Congelamiento (409, `TournamentLockedError`): `deporteId` y `formato` solo cambian sin participantes, equipos ni partidos; `cantidadRondas` solo sin partidos (se agregan o borran rondas vacías en la misma transacción, con `FOR UPDATE` sobre el torneo). Reenviar el valor actual no cuenta como cambio.
+- Visibilidad: al pasar a público se borra el token; al pasar a privado no se genera. Participantes y solicitudes pendientes se conservan.
+- Deporte o plantilla inexistentes o inactivos son 400 (`TournamentCatalog`: `PgTournamentCatalog`). Las respuestas usan `toPublicTournament` y no exponen el token.
+- Casos de uso `CreateTournament` y `UpdateTournament` en `src/application/tournaments/` (validación compartida en `tournament-fields.ts`); DTO en `src/torneos/dto/`; errores nuevos `TournamentLockedError` (409) y `NotAllowedToCreateTournamentError` (403). El mensaje de `NotTournamentOrganizerError` ahora es genérico.
+
+## 10. Supervisores de torneo
+
+- `POST /torneos/:torneoId/supervisores` (`@Roles('ADMIN')`, body `{ usuarioId }`, 201): responde `usuarioId`, `torneoId`, `email`, `nombre`, `apellido`, `asignadoEn`. `DELETE /torneos/:torneoId/supervisores/:usuarioId` (`@Roles('ADMIN')`, 204). `GET /torneos/:torneoId/supervisores` (`@Roles('ADMIN', 'SUPERVISOR')`, 200, ordenado por `asignadoEn`). `torneoId` y `usuarioId` mal formados son 400.
+- Autorización en el caso de uso: asignar y quitar solo el organizador de ese torneo y el `SADMIN` (otro ADMIN y SUPERVISOR 403); listar además los supervisores de ese torneo. Torneo inexistente 404 (antes del 403).
+- Asignar **otorga el rol `SUPERVISOR`** si falta (conserva los demás) en la misma transacción que el alta: `PgTournamentSupervisorRepository.add` inserta primero en `usuario_roles` (`ON CONFLICT DO NOTHING`, el trigger `fn_validar_supervisor` lo exige) y después en `torneo_supervisores`; si falla, el rol no se otorga. Quitar no revoca el rol ni toca los pronósticos cargados.
+- Errores: usuario inexistente 404; quitar a quien no supervisa ese torneo 404; ya supervisa este u otro torneo 409 (un supervisor, un torneo; la carrera la resuelve el `UNIQUE (usuario_id)` traducido por `isUniqueViolation`); asignar al organizador 409. Un participante sí puede ser supervisor.
+- Casos de uso `AssignSupervisor`, `RemoveSupervisor` y `ListSupervisors` en `src/application/tournaments/`; puerto ampliado `TournamentSupervisorRepository` (`findByUserId`, `add`, `remove`, `listByTournament`) y `SupervisorSummary`; DTO y `supervisor.presenter.ts` en `src/torneos/`. `TorneosModule` registra `UserRepository`. El mensaje de `NotTournamentOrganizerError` quedó genérico.

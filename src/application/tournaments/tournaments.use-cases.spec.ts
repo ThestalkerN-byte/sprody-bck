@@ -11,21 +11,38 @@ import { type TournamentVisibility } from '../../domain/tournament/iTournament.j
 import { TournamentParticipant } from '../../domain/tournament-participant/tournamentParticipant.js';
 import {
   AlreadyParticipantError,
+  AlreadySupervisorError,
+  OrganizerCannotBeSupervisorError,
+  SupervisorNotFoundError,
+  SupervisorUserNotFoundError,
   JoinRequestAlreadyPendingError,
   JoinRequestAlreadyResolvedError,
   JoinRequestNotFoundError,
   InvitationLinkNotFoundError,
   NotAllowedToManageTournamentError,
   NotTournamentOrganizerError,
+  NotAllowedToCreateTournamentError,
+  TournamentLockedError,
   TournamentNotFoundError,
   TournamentNotPrivateError,
 } from './errors.js';
+import { ValidationFailedError } from '../auth/errors.js';
+import { TournamentCatalog } from '../../domain/tournament-join-request/tournament.catalog.js';
+import { CreateTournament } from './create-tournament.js';
+import { UpdateTournament } from './update-tournament.js';
 import { GenerateInvitationLink } from './generate-invitation-link.js';
 import { ResolveInvitationLink } from './resolve-invitation-link.js';
 import { TokenIssuer } from '../../domain/auth/token-issuer.js';
 import { JoinTournament } from './join-tournament.js';
 import { ListJoinRequests } from './list-join-requests.js';
 import { ResolveJoinRequest } from './resolve-join-request.js';
+import { AssignSupervisor } from './assign-supervisor.js';
+import { RemoveSupervisor } from './remove-supervisor.js';
+import { ListSupervisors } from './list-supervisors.js';
+import { UserRepository } from '../../domain/auth/user.repository.js';
+import { User } from '../../domain/abstract/users/user.js';
+import { TournamentSupervisor } from '../../domain/tournament-supervisor/tournamentSupervisor.js';
+import { type SupervisorSummary } from '../../domain/tournament-supervisor/supervisorSummary.js';
 
 const now = new Date('2026-10-28T12:00:00.000Z');
 const id = (): UUID => randomUUID();
@@ -50,6 +67,29 @@ class MemTournaments extends TournamentRepository {
       t.id, t.organizerId, t.sportId, t.templateId, t.name, t.roundCount, t.format, t.visibility,
       t.city, t.venue, t.predictionDeadline, t.tieBreakCriterion, t.prizePlaces, token,
     ));
+  }
+  usageValue = { participants: false, teams: false, matches: false };
+  roundChanges: Array<{ from: number; to: number } | null> = [];
+  async create(t: Tournament) {
+    this.items.set(t.id, t);
+  }
+  async update(t: Tournament, rounds: { from: number; to: number } | null) {
+    this.items.set(t.id, t);
+    this.roundChanges.push(rounds);
+  }
+  async usage() {
+    return this.usageValue;
+  }
+}
+
+class FakeCatalog extends TournamentCatalog {
+  sports = new Set<UUID>();
+  templates = new Set<UUID>();
+  async isSportAvailable(i: UUID) {
+    return this.sports.has(i);
+  }
+  async isTemplateAvailable(i: UUID) {
+    return this.templates.has(i);
   }
 }
 
@@ -76,9 +116,47 @@ class MemParticipants extends TournamentParticipantRepository {
 
 class MemSupervisors extends TournamentSupervisorRepository {
   pairs: Array<[UUID, UUID]> = [];
+  roles = new Map<UUID, Set<string>>();
+  summaries = new Map<UUID, SupervisorSummary>();
   async isSupervisorOf(t: UUID, u: UUID) {
     return this.pairs.some(([a, b]) => a === t && b === u);
   }
+  async findByUserId(u: UUID) {
+    const p = this.pairs.find(([, b]) => b === u);
+    return p ? new TournamentSupervisor(p[0], p[1], now) : null;
+  }
+  // Igual que el Pg: la asignación y el rol van juntos; si la asignación choca no se otorga el rol.
+  async add(s: TournamentSupervisor) {
+    if (this.pairs.some(([, b]) => b === s.userId)) throw new AlreadySupervisorError();
+    const set = this.roles.get(s.userId) ?? new Set<string>();
+    set.add('SUPERVISOR');
+    this.roles.set(s.userId, set);
+    this.pairs.push([s.tournamentId, s.userId]);
+  }
+  async remove(t: UUID, u: UUID) {
+    const i = this.pairs.findIndex(([a, b]) => a === t && b === u);
+    if (i < 0) return false;
+    this.pairs.splice(i, 1);
+    return true;
+  }
+  async listByTournament(t: UUID) {
+    return this.pairs.filter(([a]) => a === t).map(([, u]) => this.summaries.get(u)!);
+  }
+}
+
+class MemUsers extends UserRepository {
+  items = new Map<UUID, User>();
+  async findById(i: UUID) {
+    return this.items.get(i) ?? null;
+  }
+  async findByEmail(): Promise<User | null> { throw new Error('no usado'); }
+  async insert(): Promise<User> { throw new Error('no usado'); }
+  async updatePassword(): Promise<void> { throw new Error('no usado'); }
+  async updateProfile(): Promise<User | null> { throw new Error('no usado'); }
+}
+
+function user(i: UUID = id()): User {
+  return new User(i, 'Ana', `${i}@x.com`, 'h', true, false, null, 'Paz', null, null, null, null);
 }
 
 class MemRequests extends JoinRequestRepository {
@@ -332,6 +410,298 @@ describe('Casos de uso de torneos', () => {
 
     it('token inexistente falla', async () => {
       await expect(resolveLink.execute('nope')).rejects.toBeInstanceOf(InvitationLinkNotFoundError);
+    });
+  });
+
+  describe('CreateTournament', () => {
+    let catalog: FakeCatalog;
+    let create: CreateTournament;
+    const sportId = id();
+    const templateId = id();
+    const admin = { userId: id(), roles: ['ADMIN'] };
+    const base = { name: ' Copa ', sportId, roundCount: 3, format: 'liga', visibility: 'publico' } as const;
+    beforeEach(() => {
+      catalog = new FakeCatalog();
+      catalog.sports.add(sportId);
+      catalog.templates.add(templateId);
+      create = new CreateTournament(tournaments, catalog, new FixedClock());
+    });
+
+    it('alta pública: organizador = actor, nombre recortado, sin token, defaults', async () => {
+      const t = await create.execute(admin, base);
+      expect(t).toMatchObject({
+        organizerId: admin.userId, name: 'Copa', visibility: 'publico', invitationToken: null,
+        templateId: null, tieBreakCriterion: 'puntos_aciertos_fecha', prizePlaces: 0,
+      });
+      expect(tournaments.items.get(t.id)).toBe(t);
+    });
+
+    it('alta privada con plantilla queda sin token', async () => {
+      const t = await create.execute(
+        { userId: id(), roles: ['SADMIN'] },
+        { ...base, visibility: 'privado', templateId },
+      );
+      expect(t).toMatchObject({ visibility: 'privado', templateId, invitationToken: null });
+    });
+
+    it('SUPERVISOR no puede crear', async () => {
+      await expect(create.execute({ userId: id(), roles: ['SUPERVISOR'] }, base)).rejects.toBeInstanceOf(
+        NotAllowedToCreateTournamentError,
+      );
+      expect(tournaments.items.size).toBe(0);
+    });
+
+    it.each([0, 101])('cantidadRondas %i es 400', async (roundCount) => {
+      const err = await create.execute(admin, { ...base, roundCount }).catch((e) => e);
+      expect(err).toBeInstanceOf(ValidationFailedError);
+      expect(err.errors[0].field).toBe('cantidadRondas');
+      expect(tournaments.items.size).toBe(0);
+    });
+
+    it('deporte o plantilla no disponibles son 400', async () => {
+      const a = await create.execute(admin, { ...base, sportId: id() }).catch((e) => e);
+      expect(a.errors).toEqual([{ field: 'deporteId', message: expect.any(String) }]);
+      const b = await create.execute(admin, { ...base, templateId: id() }).catch((e) => e);
+      expect(b.errors).toEqual([{ field: 'plantillaId', message: expect.any(String) }]);
+    });
+
+    it('nombre vacío y fecha límite pasada son 400', async () => {
+      const err = await create
+        .execute(admin, { ...base, name: '  ', predictionDeadline: new Date('2026-01-01') })
+        .catch((e) => e);
+      expect(err.errors.map((e: { field: string }) => e.field)).toEqual(['nombre', 'fechaLimitePronosticos']);
+    });
+
+    it('acepta fecha límite futura', async () => {
+      const predictionDeadline = new Date('2026-12-01T00:00:00Z');
+      await expect(create.execute(admin, { ...base, predictionDeadline })).resolves.toMatchObject({
+        predictionDeadline,
+      });
+    });
+  });
+
+  describe('UpdateTournament', () => {
+    let catalog: FakeCatalog;
+    let update: UpdateTournament;
+    let organizer: UUID;
+    let t: Tournament;
+    beforeEach(() => {
+      catalog = new FakeCatalog();
+      update = new UpdateTournament(tournaments, catalog, new FixedClock());
+      organizer = id();
+      t = tournament('privado', organizer).with({ invitationToken: 'tok' });
+      add(t);
+    });
+    const org = () => ({ userId: organizer, roles: ['ADMIN'] });
+
+    it('el organizador edita solo lo enviado', async () => {
+      const res = await update.execute(org(), t.id, { name: ' Copa 2027 ', city: 'Rosario' });
+      expect(res).toMatchObject({ name: 'Copa 2027', city: 'Rosario', roundCount: 3, format: 'liga' });
+      expect(tournaments.items.get(t.id)).toBe(res);
+      expect(tournaments.roundChanges).toEqual([null]);
+    });
+
+    it('null vacía ciudad', async () => {
+      add(t.with({ city: 'Rosario' }));
+      await expect(update.execute(org(), t.id, { city: null })).resolves.toMatchObject({ city: null });
+    });
+
+    it('otro ADMIN es 403, SADMIN puede, supervisor es 403', async () => {
+      await expect(update.execute({ userId: id(), roles: ['ADMIN'] }, t.id, { name: 'X' })).rejects.toBeInstanceOf(
+        NotTournamentOrganizerError,
+      );
+      await expect(update.execute({ userId: id(), roles: ['SADMIN'] }, t.id, { name: 'X' })).resolves.toBeDefined();
+      const sup = id();
+      supervisors.pairs.push([t.id, sup]);
+      await expect(update.execute({ userId: sup, roles: ['SUPERVISOR'] }, t.id, { name: 'X' })).rejects.toBeInstanceOf(
+        NotTournamentOrganizerError,
+      );
+    });
+
+    it('torneo inexistente es 404 y body vacío es 400', async () => {
+      await expect(update.execute(org(), id(), { name: 'X' })).rejects.toBeInstanceOf(TournamentNotFoundError);
+      await expect(update.execute(org(), t.id, {})).rejects.toBeInstanceOf(ValidationFailedError);
+      await expect(update.execute(org(), t.id, { name: undefined })).rejects.toBeInstanceOf(ValidationFailedError);
+    });
+
+    it('formato con participantes es 409; con el mismo valor pasa', async () => {
+      tournaments.usageValue = { participants: true, teams: false, matches: false };
+      await expect(update.execute(org(), t.id, { format: 'grupos' })).rejects.toBeInstanceOf(TournamentLockedError);
+      await expect(update.execute(org(), t.id, { format: 'liga', name: 'Otro' })).resolves.toMatchObject({ name: 'Otro' });
+    });
+
+    it('deporte con equipos es 409; sin uso se valida el catálogo', async () => {
+      const sport = id();
+      await expect(update.execute(org(), t.id, { sportId: sport })).rejects.toBeInstanceOf(ValidationFailedError);
+      catalog.sports.add(sport);
+      tournaments.usageValue = { participants: false, teams: true, matches: false };
+      await expect(update.execute(org(), t.id, { sportId: sport })).rejects.toBeInstanceOf(TournamentLockedError);
+      tournaments.usageValue = { participants: false, teams: false, matches: false };
+      await expect(update.execute(org(), t.id, { sportId: sport })).resolves.toMatchObject({ sportId: sport });
+    });
+
+    it('rondas con partidos es 409; mismo valor 200; sin partidos informa el cambio', async () => {
+      tournaments.usageValue = { participants: true, teams: true, matches: true };
+      await expect(update.execute(org(), t.id, { roundCount: 5 })).rejects.toBeInstanceOf(TournamentLockedError);
+      await expect(update.execute(org(), t.id, { roundCount: 3, name: 'Otro' })).resolves.toMatchObject({ name: 'Otro' });
+      tournaments.usageValue = { participants: true, teams: true, matches: false };
+      await update.execute(org(), t.id, { roundCount: 5 });
+      expect(tournaments.roundChanges.at(-1)).toEqual({ from: 3, to: 5 });
+    });
+
+    it('privado a público limpia el token', async () => {
+      const res = await update.execute(org(), t.id, { visibility: 'publico' });
+      expect(res).toMatchObject({ visibility: 'publico', invitationToken: null });
+    });
+
+    it('público a privado no genera token', async () => {
+      const pub = tournament('publico', organizer);
+      add(pub);
+      const res = await update.execute(org(), pub.id, { visibility: 'privado' });
+      expect(res).toMatchObject({ visibility: 'privado', invitationToken: null });
+    });
+
+    it('privado a privado conserva el token', async () => {
+      const res = await update.execute(org(), t.id, { visibility: 'privado' });
+      expect(res.invitationToken).toBe('tok');
+    });
+
+    it('valida campos igual que el alta', async () => {
+      const err = await update.execute(org(), t.id, { roundCount: 0 }).catch((e) => e);
+      expect(err.errors[0].field).toBe('cantidadRondas');
+    });
+  });
+
+  describe('supervisores', () => {
+    let users: MemUsers;
+    let assign: AssignSupervisor;
+    let remove: RemoveSupervisor;
+    let listSup: ListSupervisors;
+    let organizer: UUID;
+    let t: Tournament;
+    const asOrganizer = () => ({ userId: organizer, roles: ['ADMIN'] });
+
+    beforeEach(() => {
+      users = new MemUsers();
+      assign = new AssignSupervisor(tournaments, supervisors, users, new FixedClock());
+      remove = new RemoveSupervisor(tournaments, supervisors);
+      listSup = new ListSupervisors(tournaments, supervisors);
+      organizer = id();
+      t = tournament('privado', organizer);
+      add(t);
+    });
+
+    const newUser = (): UUID => {
+      const u = user();
+      users.items.set(u.id, u);
+      supervisors.summaries.set(u.id, {
+        userId: u.id, email: u.email, name: u.name, lastName: u.lastName, assignedAt: now,
+      });
+      return u.id;
+    };
+
+    it('el organizador asigna y le otorga el rol SUPERVISOR si le falta', async () => {
+      const u = newUser();
+      supervisors.roles.set(u, new Set(['JUGADOR']));
+
+      const res = await assign.execute(asOrganizer(), t.id, u);
+
+      expect(res).toMatchObject({ userId: u, assignedAt: now });
+      expect(await supervisors.isSupervisorOf(t.id, u)).toBe(true);
+      expect([...supervisors.roles.get(u)!].sort()).toEqual(['JUGADOR', 'SUPERVISOR']);
+    });
+
+    it('el SADMIN asigna en un torneo ajeno', async () => {
+      const u = newUser();
+      await expect(assign.execute({ userId: id(), roles: ['SADMIN'] }, t.id, u)).resolves.toBeDefined();
+    });
+
+    it('rechaza (403) a un ADMIN ajeno y a un SUPERVISOR, sin otorgar el rol', async () => {
+      const u = newUser();
+      const sup = id();
+      supervisors.pairs.push([t.id, sup]);
+      await expect(assign.execute({ userId: id(), roles: ['ADMIN'] }, t.id, u))
+        .rejects.toBeInstanceOf(NotTournamentOrganizerError);
+      await expect(assign.execute({ userId: sup, roles: ['SUPERVISOR'] }, t.id, u))
+        .rejects.toBeInstanceOf(NotTournamentOrganizerError);
+      expect(supervisors.roles.has(u)).toBe(false);
+      expect(await supervisors.findByUserId(u)).toBeNull();
+    });
+
+    it('404 si el torneo o el usuario no existen', async () => {
+      await expect(assign.execute(asOrganizer(), id(), newUser())).rejects.toBeInstanceOf(TournamentNotFoundError);
+      await expect(assign.execute(asOrganizer(), t.id, id())).rejects.toBeInstanceOf(SupervisorUserNotFoundError);
+    });
+
+    it('409 si ya supervisa otro torneo o este, y no se otorga el rol', async () => {
+      const u = newUser();
+      supervisors.pairs.push([id(), u]);
+      const otro = await assign.execute(asOrganizer(), t.id, u).catch((e) => e);
+      expect(otro).toBeInstanceOf(AlreadySupervisorError);
+      expect(otro.message).toContain('otro');
+      expect(supervisors.roles.has(u)).toBe(false);
+
+      const v = newUser();
+      await assign.execute(asOrganizer(), t.id, v);
+      const este = await assign.execute(asOrganizer(), t.id, v).catch((e) => e);
+      expect(este).toBeInstanceOf(AlreadySupervisorError);
+      expect(este.message).toContain('este');
+    });
+
+    it('409 si se asigna al organizador', async () => {
+      users.items.set(organizer, user(organizer));
+      await expect(assign.execute(asOrganizer(), t.id, organizer))
+        .rejects.toBeInstanceOf(OrganizerCannotBeSupervisorError);
+      expect(supervisors.roles.has(organizer)).toBe(false);
+    });
+
+    it('quitar: organizador y SADMIN ok, no toca los roles', async () => {
+      const u = newUser();
+      await assign.execute(asOrganizer(), t.id, u);
+      await expect(remove.execute(asOrganizer(), t.id, u)).resolves.toBeUndefined();
+      expect(await supervisors.isSupervisorOf(t.id, u)).toBe(false);
+      expect(supervisors.roles.get(u)!.has('SUPERVISOR')).toBe(true);
+
+      const v = newUser();
+      await assign.execute(asOrganizer(), t.id, v);
+      await expect(remove.execute({ userId: id(), roles: ['SADMIN'] }, t.id, v)).resolves.toBeUndefined();
+    });
+
+    it('quitar: 403 sin permisos, 404 si no era supervisor de ese torneo o no hay torneo', async () => {
+      const u = newUser();
+      await assign.execute(asOrganizer(), t.id, u);
+      await expect(remove.execute({ userId: id(), roles: ['ADMIN'] }, t.id, u))
+        .rejects.toBeInstanceOf(NotTournamentOrganizerError);
+      await expect(remove.execute({ userId: u, roles: ['SUPERVISOR'] }, t.id, u))
+        .rejects.toBeInstanceOf(NotTournamentOrganizerError);
+      expect(await supervisors.isSupervisorOf(t.id, u)).toBe(true);
+
+      const other = tournament('privado', organizer);
+      add(other);
+      await expect(remove.execute(asOrganizer(), other.id, u)).rejects.toBeInstanceOf(SupervisorNotFoundError);
+      expect(await supervisors.isSupervisorOf(t.id, u)).toBe(true);
+      await expect(remove.execute(asOrganizer(), id(), u)).rejects.toBeInstanceOf(TournamentNotFoundError);
+    });
+
+    it('listar: vacía, y 200 para organizador, SADMIN y supervisor del torneo', async () => {
+      await expect(listSup.execute(asOrganizer(), t.id)).resolves.toEqual([]);
+      const a = newUser();
+      const b = newUser();
+      await assign.execute(asOrganizer(), t.id, a);
+      await assign.execute(asOrganizer(), t.id, b);
+      expect((await listSup.execute(asOrganizer(), t.id)).map((x) => x.userId)).toEqual([a, b]);
+      await expect(listSup.execute({ userId: a, roles: ['SUPERVISOR'] }, t.id)).resolves.toHaveLength(2);
+      await expect(listSup.execute({ userId: id(), roles: ['SADMIN'] }, t.id)).resolves.toHaveLength(2);
+    });
+
+    it('listar: 403 a ADMIN ajeno y a supervisor de otro torneo, 404 si no hay torneo', async () => {
+      const sup = id();
+      supervisors.pairs.push([id(), sup]);
+      await expect(listSup.execute({ userId: id(), roles: ['ADMIN'] }, t.id))
+        .rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
+      await expect(listSup.execute({ userId: sup, roles: ['SUPERVISOR'] }, t.id))
+        .rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
+      await expect(listSup.execute(asOrganizer(), id())).rejects.toBeInstanceOf(TournamentNotFoundError);
     });
   });
 });

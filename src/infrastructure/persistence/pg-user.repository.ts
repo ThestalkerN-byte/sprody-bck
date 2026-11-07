@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { UUID } from 'crypto';
 import { DuplicateEmailError } from '../../domain/auth/duplicate-email.error.js';
-import { UserRepository } from '../../domain/auth/user.repository.js';
+import {
+  UserRepository,
+  type UserProfilePatch,
+} from '../../domain/auth/user.repository.js';
 import { User } from '../../domain/abstract/users/user.js';
 import {
   toUser,
@@ -110,6 +113,27 @@ export class PgUserRepository extends UserRepository {
        WHERE id = $1`,
       [id, passwordHash, mustChangePassword, passwordUpdatedAt],
     );
+  }
+
+  async updateProfile(id: UUID, patch: UserProfilePatch): Promise<User | null> {
+    const columns: Array<[string, unknown]> = [
+      ['nombre', patch.name],
+      ['apellido', patch.lastName],
+      ['fecha_nacimiento', patch.birthDate ? toDateColumn(patch.birthDate) : undefined],
+      ['pais_id', patch.countryId],
+      ['provincia_id', patch.provinceId],
+      ['ciudad_id', patch.cityId],
+    ];
+    const present = columns.filter(([, value]) => value !== undefined);
+    if (present.length === 0) {
+      return this.findById(id);
+    }
+    const sets = present.map(([column], index) => `${column} = $${index + 2}`);
+    const result = await this.db.query<UserRow>(
+      `UPDATE usuarios SET ${sets.join(', ')} WHERE id = $1 RETURNING ${USER_COLUMNS}`,
+      [id, ...present.map(([, value]) => value)],
+    );
+    return result.rows[0] ? toUser(normalizeUserRow(result.rows[0])) : null;
   }
 }
 

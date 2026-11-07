@@ -12,9 +12,9 @@ import { type AuthResult } from './auth-result.js';
 import { EmailAlreadyRegisteredError, ValidationFailedError, type FieldError } from './errors.js';
 import { SessionOpener } from './session-opener.js';
 import {
-  formatDate,
-  parseBirthDate,
+  parsePastBirthDate,
   pushMaxLength,
+  pushName,
   pushPlace,
   pushRequired,
   throwIfErrors,
@@ -50,8 +50,8 @@ export class RegisterUser {
     const { contrasena, confirmarContrasena } = command;
     const errors: FieldError[] = [];
 
-    pushRequired(errors, nombre, 'nombre');
-    pushRequired(errors, apellido, 'apellido');
+    pushName(errors, nombre, 'nombre');
+    pushName(errors, apellido, 'apellido');
     pushRequired(errors, email, 'email');
     pushPlace(errors, command.paisId, 'pais');
     pushPlace(errors, command.provinciaId, 'provincia');
@@ -59,8 +59,6 @@ export class RegisterUser {
     pushRequired(errors, fechaNacimiento, 'fechaNacimiento');
     pushRequired(errors, contrasena, 'contrasena');
     pushRequired(errors, confirmarContrasena, 'confirmarContrasena');
-    pushMaxLength(errors, nombre, 'nombre', 120);
-    pushMaxLength(errors, apellido, 'apellido', 120);
     pushMaxLength(errors, email, 'email', 255);
 
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -78,12 +76,7 @@ export class RegisterUser {
       }
     }
 
-    const birthDate = fechaNacimiento ? parseBirthDate(fechaNacimiento) : null;
-    if (fechaNacimiento && !birthDate) {
-      errors.push({ field: 'fechaNacimiento', message: 'La fecha de nacimiento no es válida' });
-    } else if (birthDate && formatDate(birthDate)! >= this.today()) {
-      errors.push({ field: 'fechaNacimiento', message: 'La fecha de nacimiento no es válida' });
-    }
+    const birthDate = parsePastBirthDate(errors, fechaNacimiento, this.today());
 
     throwIfErrors(errors);
 

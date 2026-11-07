@@ -14,11 +14,11 @@ import {
   PasswordsMatchConstraint,
 } from './password.constraints.js';
 
-function trimString({ value }: { value: unknown }): unknown {
+export function trimString({ value }: { value: unknown }): unknown {
   return typeof value === 'string' ? value.trim() : value;
 }
 
-function toPlaceId({ value }: { value: unknown }): unknown {
+export function toPlaceId({ value }: { value: unknown }): unknown {
   if (value === undefined || value === null || value === '') {
     return value;
   }

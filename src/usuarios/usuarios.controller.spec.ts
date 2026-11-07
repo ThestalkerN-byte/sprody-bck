@@ -17,12 +17,37 @@ describe('UsuariosController', () => {
       user: { id: TARGET, email: 'a@b.com', passwordHash: 'secreto' },
       roles: ['ADMIN'],
     });
-    const controller = new UsuariosController({ execute } as never);
+    const controller = new UsuariosController({ execute } as never, {} as never);
     const request = { auth: { user: { id: ME }, roles: ['SADMIN'] } } as unknown as AuthRequest;
 
     const body = await controller.actualizarRoles(TARGET, { roles: ['ADMIN'] }, request);
 
     expect(execute).toHaveBeenCalledWith({ userId: ME, roles: ['SADMIN'] }, TARGET, ['ADMIN']);
     expect(body).toEqual({ id: TARGET, email: 'a@b.com', roles: ['ADMIN'] });
+  });
+
+  it('actualizarPerfil no tiene metadata de roles (el chequeo vive en el caso de uso)', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, UsuariosController.prototype.actualizarPerfil)).toBeUndefined();
+  });
+
+  it('actualizarPerfil delega con el actor y responde el formato público', async () => {
+    const execute = vi.fn().mockResolvedValue({
+      user: {
+        id: ME, name: 'Lu', lastName: 'Paz', email: 'a@b.com', passwordHash: 'secreto',
+        birthDate: new Date('1990-05-17T00:00:00.000Z'), countryId: 1, provinceId: 2, cityId: 3,
+        mustChangePassword: false,
+      },
+      roles: ['JUGADOR'],
+    });
+    const controller = new UsuariosController({} as never, { execute } as never);
+    const request = { auth: { user: { id: ME }, roles: ['JUGADOR'] } } as unknown as AuthRequest;
+
+    const body = await controller.actualizarPerfil(ME, { nombre: 'Lu' }, request);
+
+    expect(execute).toHaveBeenCalledWith({ userId: ME, roles: ['JUGADOR'] }, ME, { nombre: 'Lu' });
+    expect(body).toEqual({
+      id: ME, nombre: 'Lu', apellido: 'Paz', email: 'a@b.com', fechaNacimiento: '1990-05-17',
+      paisId: 1, provinciaId: 2, ciudadId: 3, roles: ['JUGADOR'], mustChangePassword: false,
+    });
   });
 });

@@ -40,7 +40,7 @@ export class NotAllowedToManageTournamentError extends TournamentApplicationErro
 
 export class NotTournamentOrganizerError extends TournamentApplicationError {
   constructor() {
-    super('Solo el organizador del torneo puede generar el link de invitación');
+    super('Solo el organizador del torneo puede realizar esta acción');
   }
 }
 
@@ -53,5 +53,45 @@ export class TournamentNotPrivateError extends TournamentApplicationError {
 export class InvitationLinkNotFoundError extends TournamentApplicationError {
   constructor() {
     super('El link de invitación no existe o fue reemplazado');
+  }
+}
+
+export class TournamentLockedError extends TournamentApplicationError {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+export class NotAllowedToCreateTournamentError extends TournamentApplicationError {
+  constructor() {
+    super('Solo un administrador puede crear torneos');
+  }
+}
+
+export class SupervisorUserNotFoundError extends TournamentApplicationError {
+  constructor() {
+    super('El usuario a asignar como supervisor no existe');
+  }
+}
+
+export class SupervisorNotFoundError extends TournamentApplicationError {
+  constructor() {
+    super('El usuario no es supervisor de este torneo');
+  }
+}
+
+export class AlreadySupervisorError extends TournamentApplicationError {
+  constructor(scope?: 'este' | 'otro') {
+    super(
+      scope
+        ? `El usuario ya es supervisor de ${scope === 'este' ? 'este' : 'otro'} torneo`
+        : 'El usuario ya es supervisor de un torneo',
+    );
+  }
+}
+
+export class OrganizerCannotBeSupervisorError extends TournamentApplicationError {
+  constructor() {
+    super('El organizador no puede ser supervisor de su propio torneo');
   }
 }

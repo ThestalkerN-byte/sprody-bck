@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CannotRemoveOwnSuperadminError,
+  NotAllowedToUpdateProfileError,
   NotAllowedToUpdateRolesError,
   UserNotFoundError,
 } from '../application/users/errors.js';
@@ -18,6 +19,7 @@ describe('UserErrorFilter', () => {
   it.each([
     [new UserNotFoundError(), 404],
     [new NotAllowedToUpdateRolesError(), 403],
+    [new NotAllowedToUpdateProfileError(), 403],
     [new CannotRemoveOwnSuperadminError(), 409],
   ])('%s se traduce a %i', (error, expected) => {
     const { status, body } = run(error);

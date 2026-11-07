@@ -32,4 +32,18 @@ describe("TournamentModel", () => {
 
         expect(toTournamentModel(tournament, { createdAt, updatedAt })).toEqual(row);
     });
+
+    it("with devuelve una instancia nueva con los cambios y el resto intacto", () => {
+        const tournament = toTournament(row);
+
+        const changed = tournament.with({ name: "Copa 2027", city: null });
+
+        expect(changed).not.toBe(tournament);
+        expect(changed.name).toBe("Copa 2027");
+        expect(changed.city).toBeNull();
+        expect(changed.id).toBe(tournament.id);
+        expect(changed.roundCount).toBe(tournament.roundCount);
+        expect(tournament.name).toBe("Copa");
+        expect(tournament.city).toBe("Rosario");
+    });
 });
