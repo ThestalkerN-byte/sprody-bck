@@ -5,6 +5,7 @@ import {
   type AccessTokenPayload,
   type OpaqueToken,
 } from '../../domain/auth/access-token.js';
+import { TokenIssuer } from '../../domain/auth/token-issuer.js';
 import { AUTH_CONFIG, type AuthConfig } from './auth.config.js';
 
 interface AccessTokenClaims {
@@ -16,10 +17,11 @@ interface AccessTokenClaims {
 }
 
 @Injectable()
-export class TokenService {
+export class TokenService extends TokenIssuer {
   private readonly jwt: JwtService;
 
   constructor(@Inject(AUTH_CONFIG) private readonly config: AuthConfig) {
+    super();
     this.jwt = new JwtService({
       secret: config.accessSecret,
       signOptions: {

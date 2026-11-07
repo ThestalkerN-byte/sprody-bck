@@ -59,7 +59,7 @@ psql -h localhost -p 5432 -U postgres -d sprody -f database/schema.sql
 
 El script vuelve a crear el esquema desde cero. Si esas tablas ya tienen datos, los borra. Los avisos `does not exist, skipping` de la primera corrida son normales: intenta borrar tablas que todavía no existen.
 
-Al terminar quedan, entre otras, `roles`, `usuarios`, `sesiones` y `recuperaciones_password`, y los cuatro roles: `superadmin`, `organizador`, `supervisor` y `jugador`.
+Al terminar quedan, entre otras, `roles`, `usuarios`, `sesiones` y `recuperaciones_password`, y los roles `SADMIN`, `ADMIN`, `SUPERVISOR`, `JUGADOR` e `INVITADO`. El registro público asigna `JUGADOR`.
 
 Países, provincias y ciudades no se cargan en PostgreSQL. El backend los lee de la librería `@countrystatecity/countries` ([Countries States Cities Database](https://github.com/dr5hn/countries-states-cities-database)). En `usuarios` solo se guardan los ids numéricos que devuelve esa librería.
 

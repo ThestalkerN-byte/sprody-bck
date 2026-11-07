@@ -1,3 +1,5 @@
+import { type AuthSettings } from '../../domain/auth/auth-settings.js';
+
 export type CookieSameSite = 'lax' | 'strict' | 'none';
 
 export interface AuthConfig {
@@ -67,4 +69,8 @@ export function loadAuthConfig(): AuthConfig {
     cookieSameSite,
     frontendOrigin: process.env.FRONTEND_ORIGIN?.trim() || 'http://localhost:5173',
   };
+}
+
+export function toAuthSettings(config: AuthConfig): AuthSettings {
+  return { resetTtlMs: config.resetTtlMs, refreshTtlMs: config.refreshTtlMs };
 }

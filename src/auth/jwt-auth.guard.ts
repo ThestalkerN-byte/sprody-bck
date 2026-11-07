@@ -5,11 +5,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { TokenIssuer } from '../domain/auth/token-issuer.js';
+import { RoleRepository } from '../domain/auth/role.repository.js';
 import { UserRepository } from '../domain/auth/user.repository.js';
 import {
   ACCESS_COOKIE,
 } from '../infrastructure/security/auth-cookie.writer.js';
-import { TokenService } from '../infrastructure/security/token.service.js';
 import { type AuthRequest } from './auth-request.js';
 import { IS_PUBLIC_KEY } from './public.decorator.js';
 
@@ -17,8 +18,9 @@ import { IS_PUBLIC_KEY } from './public.decorator.js';
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
-    private readonly tokens: TokenService,
+    private readonly tokens: TokenIssuer,
     private readonly users: UserRepository,
+    private readonly roles: RoleRepository,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -38,7 +40,7 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Debes iniciar sesión');
     }
 
-    let payload: ReturnType<TokenService['verifyAccess']>;
+    let payload: ReturnType<TokenIssuer['verifyAccess']>;
     try {
       payload = this.tokens.verifyAccess(token);
     } catch {
@@ -53,7 +55,7 @@ export class JwtAuthGuard implements CanActivate {
 
     request.auth = {
       user,
-      roles: await this.users.findRoleNames(user.id),
+      roles: await this.roles.findNamesByUserId(user.id),
     };
     return true;
   }
