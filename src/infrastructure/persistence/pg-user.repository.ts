@@ -55,32 +55,19 @@ export class PgUserRepository extends UserRepository {
     return result.rows[0] ? toUser(normalizeUserRow(result.rows[0])) : null;
   }
 
-  async findRoleNames(userId: UUID): Promise<string[]> {
-    const result = await this.db.query<{ nombre: string }>(
-      `SELECT r.nombre
-       FROM usuario_roles ur
-       INNER JOIN roles r ON r.id = ur.rol_id
-       WHERE ur.usuario_id = $1
-       ORDER BY r.nombre`,
-      [userId],
-    );
-    return result.rows.map((row) => row.nombre);
-  }
-
   async insert(user: User, roleId: UUID): Promise<User> {
     try {
       return await this.db.withTransaction(async (client) => {
         const result = await client.query<UserRow>(
           `INSERT INTO usuarios (
-             id, email, password_hash, nombre, apellido, fecha_nacimiento,
+             email, password_hash, nombre, apellido, fecha_nacimiento,
              pais_id, provincia_id, ciudad_id, activo, debe_cambiar_password,
              password_actualizado_en
            ) VALUES (
-             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
            )
            RETURNING ${USER_COLUMNS}`,
           [
-            user.id,
             user.email,
             user.passwordHash,
             user.name,
@@ -94,11 +81,12 @@ export class PgUserRepository extends UserRepository {
             user.passwordUpdatedAt,
           ],
         );
+        const saved = toUser(normalizeUserRow(result.rows[0]));
         await client.query(
           `INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)`,
-          [user.id, roleId],
+          [saved.id, roleId],
         );
-        return toUser(normalizeUserRow(result.rows[0]));
+        return saved;
       });
     } catch (error) {
       if (isUniqueViolation(error)) {

@@ -4,7 +4,8 @@
 -- y ejecutar este archivo completo (F5).
 --
 -- Vuelve a crear el esquema desde cero. Si ya hay datos en estas tablas, los borra.
--- Requiere PostgreSQL 13 o superior (gen_random_uuid).
+-- Requiere PostgreSQL 13 o superior.
+-- gen_random_uuid() genera UUID version 4 para todas las claves primarias.
 --
 -- Los NOTICE de "does not exist, skipping" en la primera corrida son normales:
 -- el script intenta borrar tablas que todavia no existen.
@@ -57,7 +58,7 @@ CREATE TABLE roles (
   nombre varchar(30) NOT NULL,
   CONSTRAINT roles_nombre_uk UNIQUE (nombre),
   CONSTRAINT roles_nombre_ck CHECK (
-    nombre IN ('superadmin', 'organizador', 'supervisor', 'jugador')
+    nombre IN ('SADMIN', 'ADMIN', 'SUPERVISOR', 'JUGADOR', 'INVITADO')
   )
 );
 
@@ -447,7 +448,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  PERFORM fn_exigir_rol(NEW.organizador_id, 'organizador');
+  PERFORM fn_exigir_rol(NEW.organizador_id, 'ADMIN');
 
   IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.deporte_id IS DISTINCT FROM OLD.deporte_id) THEN
     IF NOT EXISTS (
@@ -584,7 +585,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  PERFORM fn_exigir_rol(NEW.usuario_id, 'supervisor');
+  PERFORM fn_exigir_rol(NEW.usuario_id, 'SUPERVISOR');
   RETURN NEW;
 END;
 $$;
@@ -596,7 +597,7 @@ AS $$
 DECLARE
   torneo_del_partido uuid;
 BEGIN
-  PERFORM fn_exigir_rol(NEW.usuario_id, 'jugador');
+  PERFORM fn_exigir_rol(NEW.usuario_id, 'JUGADOR');
 
   SELECT r.torneo_id
   INTO torneo_del_partido
@@ -730,10 +731,11 @@ CREATE TRIGGER torneo_participantes_borrar_posicion
 -- Datos iniciales
 -- ---------------------------------------------------------------------------
 
-INSERT INTO roles (id, nombre) VALUES
-  ('11111111-1111-4111-8111-111111111111', 'superadmin'),
-  ('22222222-2222-4222-8222-222222222222', 'organizador'),
-  ('33333333-3333-4333-8333-333333333333', 'supervisor'),
-  ('44444444-4444-4444-8444-444444444444', 'jugador');
+INSERT INTO roles (nombre) VALUES
+  ('SADMIN'),
+  ('ADMIN'),
+  ('SUPERVISOR'),
+  ('JUGADOR'),
+  ('INVITADO');
 
 COMMIT;

@@ -13,8 +13,15 @@ import {
   AuthCookieWriter,
   REFRESH_COOKIE,
 } from '../infrastructure/security/auth-cookie.writer.js';
+import { presentAuth, toPublicUser } from './auth.presenter.js';
 import { type AuthRequest, requireAuth } from './auth-request.js';
-import { AuthService } from './auth.service.js';
+import { ChangePassword } from '../application/auth/change-password.js';
+import { ForgotPassword } from '../application/auth/forgot-password.js';
+import { LoginUser } from '../application/auth/login-user.js';
+import { LogoutUser } from '../application/auth/logout-user.js';
+import { RefreshSession } from '../application/auth/refresh-session.js';
+import { RegisterUser } from '../application/auth/register-user.js';
+import { ResetPassword } from '../application/auth/reset-password.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -26,7 +33,13 @@ import { Public } from './public.decorator.js';
 @Controller('auth')
 export class AuthController {
   constructor(
-    private readonly auth: AuthService,
+    private readonly registerUser: RegisterUser,
+    private readonly loginUser: LoginUser,
+    private readonly logoutUser: LogoutUser,
+    private readonly refreshSession: RefreshSession,
+    private readonly forgotPasswordUseCase: ForgotPassword,
+    private readonly resetPasswordUseCase: ResetPassword,
+    private readonly changePasswordUseCase: ChangePassword,
     private readonly cookies: AuthCookieWriter,
   ) {}
 
@@ -37,9 +50,9 @@ export class AuthController {
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.auth.register(dto);
+    const result = await this.registerUser.execute(dto);
     this.cookies.set(response, result);
-    return { accessToken: result.accessToken, user: result.user };
+    return presentAuth(result);
   }
 
   @Public()
@@ -50,9 +63,9 @@ export class AuthController {
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.auth.login(dto.email, dto.contrasena);
+    const result = await this.loginUser.execute(dto.email, dto.contrasena);
     this.cookies.set(response, result);
-    return { accessToken: result.accessToken, user: result.user };
+    return presentAuth(result);
   }
 
   @Post('logout')
@@ -63,7 +76,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     requireAuth(request);
-    await this.auth.logout(request.cookies?.[REFRESH_COOKIE]);
+    await this.logoutUser.execute(request.cookies?.[REFRESH_COOKIE]);
     this.cookies.clear(response);
     return { message: 'Sesión cerrada' };
   }
@@ -76,9 +89,9 @@ export class AuthController {
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const result = await this.auth.refresh(request.cookies?.[REFRESH_COOKIE]);
+    const result = await this.refreshSession.execute(request.cookies?.[REFRESH_COOKIE]);
     this.cookies.set(response, result);
-    return { accessToken: result.accessToken, user: result.user };
+    return presentAuth(result);
   }
 
   @Public()
@@ -86,7 +99,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Pide un token para restablecer la contraseña' })
   forgotPassword(@Body() dto: ForgotPasswordDto) {
-    return this.auth.forgotPassword(dto.email);
+    return this.forgotPasswordUseCase.execute(dto.email);
   }
 
   @Public()
@@ -94,7 +107,7 @@ export class AuthController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Restablece la contraseña con el token de un solo uso' })
   resetPassword(@Body() dto: ResetPasswordDto) {
-    return this.auth.resetPassword(
+    return this.resetPasswordUseCase.execute(
       dto.token,
       dto.contrasena,
       dto.confirmarContrasena,
@@ -110,19 +123,19 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const auth = requireAuth(request);
-    const result = await this.auth.changePassword(
+    const result = await this.changePasswordUseCase.execute(
       auth.user.id,
       dto.contrasenaActual,
       dto.contrasenaNueva,
     );
     this.cookies.set(response, result);
-    return { accessToken: result.accessToken, user: result.user };
+    return presentAuth(result);
   }
 
   @Get('me')
   @ApiOperation({ summary: 'Devuelve el usuario de la sesión' })
   me(@Req() request: AuthRequest) {
     const auth = requireAuth(request);
-    return this.auth.toPublicUser(auth.user, auth.roles);
+    return toPublicUser(auth.user, auth.roles);
   }
 }

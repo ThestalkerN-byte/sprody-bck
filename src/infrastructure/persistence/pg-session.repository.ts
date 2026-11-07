@@ -20,9 +20,9 @@ export class PgSessionRepository extends SessionRepository {
 
   async insert(session: Session): Promise<void> {
     await this.db.query(
-      `INSERT INTO sesiones (id, usuario_id, refresh_token_hash, expira_en)
-       VALUES ($1, $2, $3, $4)`,
-      [session.id, session.userId, session.refreshTokenHash, session.expiresAt],
+      `INSERT INTO sesiones (usuario_id, refresh_token_hash, expira_en)
+       VALUES ($1, $2, $3)`,
+      [session.userId, session.refreshTokenHash, session.expiresAt],
     );
   }
 

@@ -29,9 +29,9 @@ export class PgPasswordResetRepository extends PasswordResetRepository {
 
   async insert(reset: PasswordReset): Promise<void> {
     await this.db.query(
-      `INSERT INTO recuperaciones_password (id, usuario_id, token_hash, expira_en)
-       VALUES ($1, $2, $3, $4)`,
-      [reset.id, reset.userId, reset.tokenHash, reset.expiresAt],
+      `INSERT INTO recuperaciones_password (usuario_id, token_hash, expira_en)
+       VALUES ($1, $2, $3)`,
+      [reset.userId, reset.tokenHash, reset.expiresAt],
     );
   }
 

@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { AuthErrorFilter } from './auth/auth-error.filter.js';
 import { validationExceptionFactory } from './auth/validation-exception.js';
 import { loadAuthConfig } from './infrastructure/security/auth.config.js';
 
@@ -18,6 +19,7 @@ async function bootstrap() {
     origin: authConfig.frontendOrigin,
     credentials: true,
   });
+  app.useGlobalFilters(new AuthErrorFilter());
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
