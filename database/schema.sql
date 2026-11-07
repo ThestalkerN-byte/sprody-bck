@@ -436,7 +436,7 @@ BEGIN
     FROM usuario_roles ur
     JOIN roles r ON r.id = ur.rol_id
     WHERE ur.usuario_id = p_usuario_id
-      AND r.nombre = p_rol
+      AND r.nombre IN (p_rol, 'SADMIN')
   ) THEN
     RAISE EXCEPTION 'El usuario % no tiene el rol %', p_usuario_id, p_rol;
   END IF;
