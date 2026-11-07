@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   AlreadyParticipantError,
+  AlreadySupervisorError,
+  OrganizerCannotBeSupervisorError,
+  SupervisorNotFoundError,
+  SupervisorUserNotFoundError,
   JoinRequestAlreadyPendingError,
   JoinRequestAlreadyResolvedError,
   InvitationLinkNotFoundError,
   JoinRequestNotFoundError,
+  NotAllowedToCreateTournamentError,
   NotTournamentOrganizerError,
+  TournamentLockedError,
   TournamentNotPrivateError,
   NotAllowedToManageTournamentError,
   TournamentNotFoundError,
@@ -31,6 +37,12 @@ describe('TournamentErrorFilter', () => {
     [new AlreadyParticipantError(), 409],
     [new JoinRequestAlreadyPendingError(), 409],
     [new JoinRequestAlreadyResolvedError(), 409],
+    [new TournamentLockedError('bloqueado'), 409],
+    [new NotAllowedToCreateTournamentError(), 403],
+    [new SupervisorUserNotFoundError(), 404],
+    [new SupervisorNotFoundError(), 404],
+    [new AlreadySupervisorError('otro'), 409],
+    [new OrganizerCannotBeSupervisorError(), 409],
   ])('%s se traduce a %i', (error, expected) => {
     const { status, body } = run(error);
     expect(status).toBe(expected);

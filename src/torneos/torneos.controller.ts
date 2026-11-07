@@ -1,8 +1,9 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
-  NotImplementedException,
   Param,
   ParseEnumPipe,
   ParseUUIDPipe,
@@ -14,18 +15,31 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { CreateTournament } from '../application/tournaments/create-tournament.js';
+import { UpdateTournament } from '../application/tournaments/update-tournament.js';
 import { GenerateInvitationLink } from '../application/tournaments/generate-invitation-link.js';
 import { ResolveInvitationLink } from '../application/tournaments/resolve-invitation-link.js';
 import { JoinTournament } from '../application/tournaments/join-tournament.js';
 import { ListJoinRequests } from '../application/tournaments/list-join-requests.js';
+import { AssignSupervisor } from '../application/tournaments/assign-supervisor.js';
+import { RemoveSupervisor } from '../application/tournaments/remove-supervisor.js';
+import { ListSupervisors } from '../application/tournaments/list-supervisors.js';
 import { ResolveJoinRequest } from '../application/tournaments/resolve-join-request.js';
 import { type AuthRequest, requireAuth } from '../auth/auth-request.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { type JoinRequestStatus } from '../domain/tournament-join-request/iTournamentJoinRequest.js';
 import { toInvitationCreated, toInvitationTarget } from './invitation.presenter.js';
 import { toPublicJoinRequest } from './join-request.presenter.js';
+import { CreateTournamentDto } from './dto/create-tournament.dto.js';
+import { UpdateTournamentDto } from './dto/update-tournament.dto.js';
+import { AssignSupervisorDto } from './dto/assign-supervisor.dto.js';
+import { toAssignedSupervisor, toPublicSupervisor } from './supervisor.presenter.js';
+import { toPublicTournament } from './tournament.presenter.js';
 
-const NO_IMPLEMENTADO = 'Todavía no implementado';
+/** Fecha ISO -> Date; `null` y `undefined` se conservan. */
+function toDate(value: string | null | undefined): Date | null | undefined {
+  return typeof value === 'string' ? new Date(value) : value;
+}
 const ESTADOS = {
   pendiente: 'pendiente',
   aceptada: 'aceptada',
@@ -41,13 +55,35 @@ export class TorneosController {
     private readonly resolveJoinRequest: ResolveJoinRequest,
     private readonly generateInvitation: GenerateInvitationLink,
     private readonly resolveInvitation: ResolveInvitationLink,
+    private readonly createTournament: CreateTournament,
+    private readonly updateTournament: UpdateTournament,
+    private readonly assignSupervisor: AssignSupervisor,
+    private readonly removeSupervisor: RemoveSupervisor,
+    private readonly listSupervisors: ListSupervisors,
   ) {}
 
   @Post()
   @Roles('ADMIN')
   @ApiOperation({ summary: 'Crear torneo' })
-  crear(): never {
-    throw new NotImplementedException(NO_IMPLEMENTADO);
+  async crear(@Body() dto: CreateTournamentDto, @Req() request: AuthRequest) {
+    const auth = requireAuth(request);
+    const tournament = await this.createTournament.execute(
+      { userId: auth.user.id, roles: auth.roles },
+      {
+        name: dto.nombre,
+        sportId: dto.deporteId as typeof auth.user.id,
+        templateId: (dto.plantillaId ?? null) as typeof auth.user.id | null,
+        roundCount: dto.cantidadRondas,
+        format: dto.formato,
+        visibility: dto.visibilidad,
+        city: dto.ciudad,
+        venue: dto.complejo,
+        predictionDeadline: toDate(dto.fechaLimitePronosticos),
+        tieBreakCriterion: dto.criterioDesempate,
+        prizePlaces: dto.puestosConPremio,
+      },
+    );
+    return toPublicTournament(tournament);
   }
 
   // Ruta literal: va antes de cualquier ':torneoId' de un solo segmento.
@@ -76,9 +112,30 @@ export class TorneosController {
 
   @Patch(':torneoId')
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Gestionar torneo' })
-  gestionar(@Param('torneoId', ParseUUIDPipe) _torneoId: string): never {
-    throw new NotImplementedException(NO_IMPLEMENTADO);
+  @ApiOperation({ summary: 'Editar parcialmente un torneo (organizador o SADMIN)' })
+  async gestionar(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Body() dto: UpdateTournamentDto,
+    @Req() request: AuthRequest,
+  ) {
+    const auth = requireAuth(request);
+    const tournament = await this.updateTournament.execute(
+      { userId: auth.user.id, roles: auth.roles },
+      torneoId as typeof auth.user.id,
+      {
+        name: dto.nombre,
+        sportId: dto.deporteId as typeof auth.user.id | undefined,
+        roundCount: dto.cantidadRondas,
+        format: dto.formato,
+        visibility: dto.visibilidad,
+        city: dto.ciudad,
+        venue: dto.complejo,
+        predictionDeadline: toDate(dto.fechaLimitePronosticos),
+        tieBreakCriterion: dto.criterioDesempate,
+        prizePlaces: dto.puestosConPremio,
+      },
+    );
+    return toPublicTournament(tournament);
   }
 
   @Post(':torneoId/unirse')
@@ -121,6 +178,57 @@ export class TorneosController {
       estado,
     );
     return requests.map(toPublicJoinRequest);
+  }
+
+  @Post(':torneoId/supervisores')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary: 'Asigna un supervisor al torneo (le otorga el rol SUPERVISOR si falta); organizador o SADMIN',
+  })
+  async asignarSupervisor(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Body() dto: AssignSupervisorDto,
+    @Req() request: AuthRequest,
+  ) {
+    const auth = requireAuth(request);
+    const supervisor = await this.assignSupervisor.execute(
+      { userId: auth.user.id, roles: auth.roles },
+      torneoId as typeof auth.user.id,
+      dto.usuarioId as typeof auth.user.id,
+    );
+    return toAssignedSupervisor(supervisor, torneoId);
+  }
+
+  @Delete(':torneoId/supervisores/:usuarioId')
+  @HttpCode(204)
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Quita un supervisor del torneo (conserva su rol); organizador o SADMIN' })
+  async quitarSupervisor(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Param('usuarioId', ParseUUIDPipe) usuarioId: string,
+    @Req() request: AuthRequest,
+  ): Promise<void> {
+    const auth = requireAuth(request);
+    await this.removeSupervisor.execute(
+      { userId: auth.user.id, roles: auth.roles },
+      torneoId as typeof auth.user.id,
+      usuarioId as typeof auth.user.id,
+    );
+  }
+
+  @Get(':torneoId/supervisores')
+  @Roles('ADMIN', 'SUPERVISOR')
+  @ApiOperation({ summary: 'Lista los supervisores del torneo' })
+  async supervisores(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Req() request: AuthRequest,
+  ) {
+    const auth = requireAuth(request);
+    const supervisors = await this.listSupervisors.execute(
+      { userId: auth.user.id, roles: auth.roles },
+      torneoId as typeof auth.user.id,
+    );
+    return supervisors.map(toPublicSupervisor);
   }
 
   @Post('solicitudes/:solicitudId/aceptar')

@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
+import { UpdateUserProfile } from '../application/users/update-user-profile.js';
 import { UpdateUserRoles } from '../application/users/update-user-roles.js';
 import { ConnectionManager } from '../infrastructure/database/connectionManager.js';
 import { UsuariosController } from './usuarios.controller.js';
@@ -14,5 +15,6 @@ describe('UsuariosModule', () => {
 
     expect(module.get(UsuariosController)).toBeInstanceOf(UsuariosController);
     expect(module.get(UpdateUserRoles)).toBeInstanceOf(UpdateUserRoles);
+    expect(module.get(UpdateUserProfile)).toBeInstanceOf(UpdateUserProfile);
   });
 });

@@ -18,6 +18,11 @@ export function pushMaxLength(
   }
 }
 
+export function pushName(errors: FieldError[], value: string, field: string): void {
+  pushRequired(errors, value, field);
+  pushMaxLength(errors, value, field, 120);
+}
+
 export function pushPlace(errors: FieldError[], value: number | null, field: string): void {
   if (value == null) {
     errors.push({ field, message: 'Es obligatorio' });
@@ -59,6 +64,19 @@ export function parseBirthDate(value: string): Date | null {
   }
   const date = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    return null;
+  }
+  return date;
+}
+
+export function parsePastBirthDate(
+  errors: FieldError[],
+  value: string,
+  today: string,
+): Date | null {
+  const date = value ? parseBirthDate(value) : null;
+  if (value && (!date || formatDate(date)! >= today)) {
+    errors.push({ field: 'fechaNacimiento', message: 'La fecha de nacimiento no es válida' });
     return null;
   }
   return date;

@@ -19,3 +19,9 @@ export class CannotRemoveOwnSuperadminError extends UserApplicationError {
     super('No podés quitarte a vos mismo el rol SADMIN');
   }
 }
+
+export class NotAllowedToUpdateProfileError extends UserApplicationError {
+  constructor() {
+    super('No podés modificar el perfil de otro usuario');
+  }
+}

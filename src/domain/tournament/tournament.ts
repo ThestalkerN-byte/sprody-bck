@@ -23,4 +23,25 @@ export class Tournament implements ITournament {
         public readonly prizePlaces: number,
         public readonly invitationToken: string | null,
     ) {}
+
+    /** Devuelve una instancia nueva con los campos indicados cambiados. */
+    with(changes: Partial<Omit<ITournament, "id">>): Tournament {
+        const next = { ...this, ...changes };
+        return new Tournament(
+            next.id,
+            next.organizerId,
+            next.sportId,
+            next.templateId,
+            next.name,
+            next.roundCount,
+            next.format,
+            next.visibility,
+            next.city,
+            next.venue,
+            next.predictionDeadline,
+            next.tieBreakCriterion,
+            next.prizePlaces,
+            next.invitationToken,
+        );
+    }
 }

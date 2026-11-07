@@ -1,13 +1,18 @@
-import { NotImplementedException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { TournamentJoinRequest } from '../domain/tournament-join-request/tournamentJoinRequest.js';
 import { ROLES_KEY } from '../auth/roles.decorator.js';
 import { type AuthRequest } from '../auth/auth-request.js';
+import { Tournament } from '../domain/tournament/tournament.js';
 import { TorneosController } from './torneos.controller.js';
 
 const ID = '3f8c1c1e-6a52-4d0e-9c0b-1f2a3b4c5d6e';
 const USER = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-11-07T12:00:00.000Z');
+const SPORT = '55555555-5555-4555-8555-555555555555';
+const TOURNAMENT = new Tournament(
+  ID as never, USER as never, SPORT as never, null, 'Copa', 3, 'liga', 'privado',
+  null, null, null, 'puntos_aciertos_fecha', 0, 'secreto',
+);
 
 function setup(joinResult: unknown = { outcome: 'joined' }) {
   const join = { execute: vi.fn().mockResolvedValue(joinResult) };
@@ -21,18 +26,53 @@ function setup(joinResult: unknown = { outcome: 'joined' }) {
   const resolveLink = {
     execute: vi.fn().mockResolvedValue({ tournamentId: ID, name: 'Copa', visibility: 'privado' }),
   };
+  const create = { execute: vi.fn().mockResolvedValue(TOURNAMENT) };
+  const update = { execute: vi.fn().mockResolvedValue(TOURNAMENT) };
+  const SUMMARY = { userId: USER, email: 'a@b.com', name: 'Ana', lastName: null, assignedAt: NOW };
+  const assign = { execute: vi.fn().mockResolvedValue(SUMMARY) };
+  const remove = { execute: vi.fn().mockResolvedValue(undefined) };
+  const listSup = { execute: vi.fn().mockResolvedValue([SUMMARY]) };
   const controller = new TorneosController(
     join as never, list as never, resolve as never, generate as never, resolveLink as never,
+    create as never, update as never, assign as never, remove as never, listSup as never,
   );
   const request = { auth: { user: { id: USER }, roles: ['JUGADOR'] } } as unknown as AuthRequest;
-  return { controller, join, list, resolve, generate, resolveLink, request };
+  return { controller, join, list, resolve, generate, resolveLink, create, update, assign, remove, listSup, request };
 }
 
 describe('TorneosController', () => {
-  it('crear y gestionar responden 501', () => {
-    const { controller } = setup();
-    expect(() => controller.crear()).toThrow(NotImplementedException);
-    expect(() => controller.gestionar(ID)).toThrow(NotImplementedException);
+  it('crear delega con el actor, convierte la fecha y no expone el token', async () => {
+    const { controller, create, request } = setup();
+    const result = await controller.crear(
+      {
+        nombre: 'Copa', deporteId: SPORT, formato: 'liga', visibilidad: 'privado',
+        cantidadRondas: 3, fechaLimitePronosticos: '2027-01-01T00:00:00Z',
+      },
+      request,
+    );
+
+    expect(create.execute).toHaveBeenCalledWith(
+      { userId: USER, roles: ['JUGADOR'] },
+      expect.objectContaining({
+        name: 'Copa', sportId: SPORT, templateId: null, roundCount: 3,
+        predictionDeadline: new Date('2027-01-01T00:00:00Z'),
+      }),
+    );
+    expect(result).toMatchObject({ id: ID, organizadorId: USER, nombre: 'Copa' });
+    expect(result).not.toHaveProperty('invitationToken');
+    expect(JSON.stringify(result)).not.toContain('secreto');
+  });
+
+  it('gestionar delega con el actor y distingue null de no enviado', async () => {
+    const { controller, update, request } = setup();
+    const result = await controller.gestionar(ID, { ciudad: null, nombre: 'Nuevo' }, request);
+
+    expect(update.execute).toHaveBeenCalledWith(
+      { userId: USER, roles: ['JUGADOR'] },
+      ID,
+      expect.objectContaining({ city: null, name: 'Nuevo', venue: undefined, predictionDeadline: undefined }),
+    );
+    expect(result).toMatchObject({ id: ID });
   });
 
   it.each([
@@ -43,6 +83,9 @@ describe('TorneosController', () => {
     ['aceptar', ['ADMIN', 'SUPERVISOR']],
     ['rechazar', ['ADMIN', 'SUPERVISOR']],
     ['generarInvitacion', ['ADMIN']],
+    ['asignarSupervisor', ['ADMIN']],
+    ['quitarSupervisor', ['ADMIN']],
+    ['supervisores', ['ADMIN', 'SUPERVISOR']],
   ] as const)('%s exige %j (SADMIN pasa siempre por el guard)', (handler, esperado) => {
     const roles = Reflect.getMetadata(ROLES_KEY, TorneosController.prototype[handler]);
     expect(roles).toEqual(esperado);
@@ -94,6 +137,37 @@ describe('TorneosController', () => {
 
     expect(resolve.execute).toHaveBeenNthCalledWith(1, { userId: USER, roles: ['JUGADOR'] }, ID, 'aceptada');
     expect(resolve.execute).toHaveBeenNthCalledWith(2, { userId: USER, roles: ['JUGADOR'] }, ID, 'rechazada');
+  });
+
+  it('asignarSupervisor delega con el actor y responde con el supervisor asignado', async () => {
+    const { controller, assign, request } = setup();
+
+    const result = await controller.asignarSupervisor(ID, { usuarioId: USER }, request);
+
+    expect(assign.execute).toHaveBeenCalledWith({ userId: USER, roles: ['JUGADOR'] }, ID, USER);
+    expect(result).toEqual({
+      usuarioId: USER, email: 'a@b.com', nombre: 'Ana', apellido: null,
+      asignadoEn: NOW.toISOString(), torneoId: ID,
+    });
+  });
+
+  it('quitarSupervisor responde 204 y delega', async () => {
+    const { controller, remove, request } = setup();
+
+    await expect(controller.quitarSupervisor(ID, USER, request)).resolves.toBeUndefined();
+    expect(remove.execute).toHaveBeenCalledWith({ userId: USER, roles: ['JUGADOR'] }, ID, USER);
+    expect(Reflect.getMetadata('__httpCode__', TorneosController.prototype.quitarSupervisor)).toBe(204);
+  });
+
+  it('supervisores lista sin torneoId', async () => {
+    const { controller, listSup, request } = setup();
+
+    const result = await controller.supervisores(ID, request);
+
+    expect(listSup.execute).toHaveBeenCalledWith({ userId: USER, roles: ['JUGADOR'] }, ID);
+    expect(result).toEqual([
+      { usuarioId: USER, email: 'a@b.com', nombre: 'Ana', apellido: null, asignadoEn: NOW.toISOString() },
+    ]);
   });
 
   it('solicitudes lista con el actor y el filtro de estado', async () => {

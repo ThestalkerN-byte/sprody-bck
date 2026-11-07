@@ -1,14 +1,18 @@
 import { Module } from '@nestjs/common';
+import { UpdateUserProfile } from '../application/users/update-user-profile.js';
 import { UpdateUserRoles } from '../application/users/update-user-roles.js';
+import { Clock, SystemClock } from '../domain/auth/clock.js';
+import { GeoRepository } from '../domain/auth/geo.repository.js';
 import { RoleRepository } from '../domain/auth/role.repository.js';
 import { UserRepository } from '../domain/auth/user.repository.js';
 import { DatabaseModule } from '../infrastructure/database/database.module.js';
+import { GeoModule } from '../geo/geo.module.js';
 import { PgRoleRepository } from '../infrastructure/persistence/pg-role.repository.js';
 import { PgUserRepository } from '../infrastructure/persistence/pg-user.repository.js';
 import { UsuariosController } from './usuarios.controller.js';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, GeoModule],
   controllers: [UsuariosController],
   providers: [
     { provide: UserRepository, useClass: PgUserRepository },
@@ -17,6 +21,13 @@ import { UsuariosController } from './usuarios.controller.js';
       provide: UpdateUserRoles,
       useFactory: (u: UserRepository, r: RoleRepository) => new UpdateUserRoles(u, r),
       inject: [UserRepository, RoleRepository],
+    },
+    { provide: Clock, useFactory: () => new SystemClock() },
+    {
+      provide: UpdateUserProfile,
+      useFactory: (u: UserRepository, r: RoleRepository, g: GeoRepository, c: Clock) =>
+        new UpdateUserProfile(u, r, g, c),
+      inject: [UserRepository, RoleRepository, GeoRepository, Clock],
     },
   ],
 })

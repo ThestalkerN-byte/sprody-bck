@@ -13,6 +13,10 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 
+# ts config
+tsconfig.tsbuildinfo
+tsconfig.build.tsbuildinfo
+
 # dotenv environment variable files
 .env
 .env.development

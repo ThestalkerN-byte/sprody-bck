@@ -49,6 +49,7 @@ class FakeUsers extends UserRepository {
   findByEmail = () => Promise.resolve(null);
   insert = (u: User) => Promise.resolve(u);
   updatePassword = () => Promise.resolve();
+  updateProfile = () => Promise.resolve(null);
 }
 
 describe('UpdateUserRoles', () => {

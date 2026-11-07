@@ -534,6 +534,10 @@ class MemoryUsers extends UserRepository {
     );
     return Promise.resolve();
   }
+
+  updateProfile(): Promise<User | null> {
+    return Promise.resolve(null);
+  }
 }
 
 class MemorySessions extends SessionRepository {
