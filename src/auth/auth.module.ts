@@ -32,6 +32,7 @@ import { GeoModule } from '../geo/geo.module.js';
 import { AuthController } from './auth.controller.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { MustChangePasswordGuard } from './must-change-password.guard.js';
+import { RolesGuard } from './roles.guard.js';
 
 @Module({
   imports: [DatabaseModule, GeoModule],
@@ -105,6 +106,7 @@ import { MustChangePasswordGuard } from './must-change-password.guard.js';
     { provide: Clock, useFactory: () => new SystemClock() },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: MustChangePasswordGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
   ],
 })
 export class AuthModule {}
