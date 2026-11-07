@@ -28,4 +28,24 @@ export class PgRoleRepository extends RoleRepository {
     );
     return result.rows[0]?.id ?? null;
   }
+
+  async findIdsByNames(names: string[]): Promise<Map<string, UUID>> {
+    const result = await this.db.query<{ id: UUID; nombre: string }>(
+      `SELECT id, nombre FROM roles WHERE nombre = ANY($1::text[])`,
+      [names],
+    );
+    return new Map(result.rows.map((row) => [row.nombre, row.id]));
+  }
+
+  async replaceForUser(userId: UUID, roleIds: UUID[]): Promise<void> {
+    await this.db.withTransaction(async (client) => {
+      await client.query(`DELETE FROM usuario_roles WHERE usuario_id = $1`, [userId]);
+      for (const roleId of roleIds) {
+        await client.query(
+          `INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)`,
+          [userId, roleId],
+        );
+      }
+    });
+  }
 }

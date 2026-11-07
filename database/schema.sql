@@ -21,6 +21,7 @@ DROP TABLE IF EXISTS posiciones CASCADE;
 DROP TABLE IF EXISTS pronosticos CASCADE;
 DROP TABLE IF EXISTS partidos CASCADE;
 DROP TABLE IF EXISTS rondas CASCADE;
+DROP TABLE IF EXISTS torneo_solicitudes CASCADE;
 DROP TABLE IF EXISTS torneo_favoritos CASCADE;
 DROP TABLE IF EXISTS torneo_participantes CASCADE;
 DROP TABLE IF EXISTS torneo_supervisores CASCADE;
@@ -45,6 +46,7 @@ DROP FUNCTION IF EXISTS fn_validar_torneo_equipo();
 DROP FUNCTION IF EXISTS fn_validar_nombre_equipo();
 DROP FUNCTION IF EXISTS fn_validar_partido();
 DROP FUNCTION IF EXISTS fn_validar_supervisor();
+DROP FUNCTION IF EXISTS fn_validar_solicitud();
 DROP FUNCTION IF EXISTS fn_validar_pronostico();
 DROP FUNCTION IF EXISTS fn_validar_posicion();
 DROP FUNCTION IF EXISTS fn_borrar_posicion_al_salir();
@@ -215,7 +217,8 @@ CREATE TABLE torneos (
   CONSTRAINT torneos_visibilidad_ck CHECK (visibilidad IN ('publico', 'privado')),
   CONSTRAINT torneos_criterio_desempate_ck CHECK (criterio_desempate IN ('puntos_aciertos_fecha')),
   CONSTRAINT torneos_puestos_con_premio_ck CHECK (puestos_con_premio >= 0),
-  CONSTRAINT torneos_token_invitacion_uk UNIQUE (token_invitacion)
+  CONSTRAINT torneos_token_invitacion_uk UNIQUE (token_invitacion),
+  CONSTRAINT torneos_token_visibilidad_ck CHECK (visibilidad <> 'publico' OR token_invitacion IS NULL)
 );
 
 COMMENT ON TABLE torneos IS 'Torneo creado por un organizador. cantidad_rondas fija cuantas rondas se generan al darlo de alta.';
@@ -308,6 +311,34 @@ CREATE TABLE torneo_favoritos (
 COMMENT ON TABLE torneo_favoritos IS 'Torneos marcados para mostrarlos primero en el listado del usuario.';
 
 CREATE INDEX torneo_favoritos_usuario_id_idx ON torneo_favoritos (usuario_id);
+
+CREATE TABLE torneo_solicitudes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  torneo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  estado varchar(20) NOT NULL DEFAULT 'pendiente',
+  solicitada_en timestamptz NOT NULL DEFAULT now(),
+  resuelta_en timestamptz,
+  resuelta_por uuid,
+  CONSTRAINT torneo_solicitudes_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_solicitudes_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_solicitudes_resuelta_por_fk FOREIGN KEY (resuelta_por) REFERENCES usuarios (id) ON DELETE RESTRICT,
+  CONSTRAINT torneo_solicitudes_estado_ck CHECK (estado IN ('pendiente', 'aceptada', 'rechazada')),
+  CONSTRAINT torneo_solicitudes_resolucion_ck CHECK (
+    (estado = 'pendiente' AND resuelta_en IS NULL AND resuelta_por IS NULL)
+    OR (estado IN ('aceptada', 'rechazada') AND resuelta_en IS NOT NULL AND resuelta_por IS NOT NULL)
+  )
+);
+
+COMMENT ON TABLE torneo_solicitudes IS 'Pedidos de ingreso de un jugador a un torneo privado. Al aceptarse, la aplicacion crea la fila en torneo_participantes dentro de la misma transaccion.';
+COMMENT ON COLUMN torneo_solicitudes.estado IS 'pendiente, aceptada o rechazada. Una solicitud resuelta no vuelve a cambiar.';
+COMMENT ON COLUMN torneo_solicitudes.resuelta_en IS 'Momento de la resolucion. Queda vacio mientras la solicitud esta pendiente.';
+COMMENT ON COLUMN torneo_solicitudes.resuelta_por IS 'Organizador, supervisor del torneo o superadmin que resolvio la solicitud. Queda vacio mientras esta pendiente.';
+
+CREATE UNIQUE INDEX torneo_solicitudes_pendiente_uk ON torneo_solicitudes (torneo_id, usuario_id) WHERE estado = 'pendiente';
+CREATE INDEX torneo_solicitudes_torneo_id_estado_idx ON torneo_solicitudes (torneo_id, estado);
+CREATE INDEX torneo_solicitudes_usuario_id_idx ON torneo_solicitudes (usuario_id);
+CREATE INDEX torneo_solicitudes_resuelta_por_idx ON torneo_solicitudes (resuelta_por);
 
 -- ---------------------------------------------------------------------------
 -- Competencia
@@ -590,6 +621,77 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION fn_validar_solicitud()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  visibilidad_torneo text;
+  organizador uuid;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    PERFORM fn_exigir_rol(NEW.usuario_id, 'JUGADOR');
+
+    SELECT visibilidad INTO visibilidad_torneo
+    FROM torneos
+    WHERE id = NEW.torneo_id;
+
+    IF visibilidad_torneo IS DISTINCT FROM 'privado' THEN
+      RAISE EXCEPTION 'Solo se solicita el ingreso a un torneo privado';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM torneo_participantes
+      WHERE torneo_id = NEW.torneo_id
+        AND usuario_id = NEW.usuario_id
+    ) THEN
+      RAISE EXCEPTION 'El usuario ya participa de ese torneo';
+    END IF;
+
+    IF NEW.estado <> 'pendiente' THEN
+      RAISE EXCEPTION 'Una solicitud nueva queda pendiente';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF NEW.torneo_id IS DISTINCT FROM OLD.torneo_id
+     OR NEW.usuario_id IS DISTINCT FROM OLD.usuario_id THEN
+    RAISE EXCEPTION 'No se puede cambiar el torneo ni el usuario de una solicitud';
+  END IF;
+
+  IF OLD.estado <> 'pendiente' THEN
+    RAISE EXCEPTION 'La solicitud ya fue resuelta';
+  END IF;
+
+  IF NEW.estado NOT IN ('aceptada', 'rechazada') THEN
+    RAISE EXCEPTION 'Una solicitud pendiente solo pasa a aceptada o rechazada';
+  END IF;
+
+  IF NEW.resuelta_por IS NULL THEN
+    RAISE EXCEPTION 'Falta quien resuelve la solicitud';
+  END IF;
+
+  SELECT organizador_id INTO organizador
+  FROM torneos
+  WHERE id = NEW.torneo_id;
+
+  IF NEW.resuelta_por <> organizador
+     AND NOT EXISTS (
+       SELECT 1
+       FROM torneo_supervisores
+       WHERE torneo_id = NEW.torneo_id
+         AND usuario_id = NEW.resuelta_por
+     ) THEN
+    -- Si no es organizador ni supervisor del torneo, solo el superadmin puede resolver.
+    PERFORM fn_exigir_rol(NEW.resuelta_por, 'SADMIN');
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
 CREATE FUNCTION fn_validar_pronostico()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -694,6 +796,10 @@ CREATE TRIGGER torneo_equipos_validar
 CREATE TRIGGER torneo_supervisores_validar
   BEFORE INSERT OR UPDATE ON torneo_supervisores
   FOR EACH ROW EXECUTE PROCEDURE fn_validar_supervisor();
+
+CREATE TRIGGER torneo_solicitudes_validar
+  BEFORE INSERT OR UPDATE ON torneo_solicitudes
+  FOR EACH ROW EXECUTE PROCEDURE fn_validar_solicitud();
 
 CREATE TRIGGER rondas_validar
   BEFORE INSERT OR UPDATE ON rondas

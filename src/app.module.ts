@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { GeoModule } from './geo/geo.module.js';
 import { DatabaseModule } from './infrastructure/database/database.module.js';
 import { TorneosModule } from './torneos/torneos.module.js';
+import { UsuariosModule } from './usuarios/usuarios.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -15,6 +16,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     GeoModule,
     AuthModule,
     TorneosModule,
+    UsuariosModule,
     // Distributed tracing, auto-correlated logs, request/job metrics, error
     // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com
     ObserveModule.forRoot({

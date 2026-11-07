@@ -108,5 +108,6 @@ import { RolesGuard } from './roles.guard.js';
     { provide: APP_GUARD, useClass: MustChangePasswordGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
+  exports: [TokenIssuer],
 })
 export class AuthModule {}

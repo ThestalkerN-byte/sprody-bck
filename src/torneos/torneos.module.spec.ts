@@ -1,0 +1,26 @@
+import { Test } from '@nestjs/testing';
+import { describe, expect, it } from 'vitest';
+import { GenerateInvitationLink } from '../application/tournaments/generate-invitation-link.js';
+import { ResolveInvitationLink } from '../application/tournaments/resolve-invitation-link.js';
+import { JoinTournament } from '../application/tournaments/join-tournament.js';
+import { ListJoinRequests } from '../application/tournaments/list-join-requests.js';
+import { ResolveJoinRequest } from '../application/tournaments/resolve-join-request.js';
+import { ConnectionManager } from '../infrastructure/database/connectionManager.js';
+import { TorneosController } from './torneos.controller.js';
+import { TorneosModule } from './torneos.module.js';
+
+describe('TorneosModule', () => {
+  it('resuelve la inyección de dependencias del controller y los casos de uso', async () => {
+    const module = await Test.createTestingModule({ imports: [TorneosModule] })
+      .overrideProvider(ConnectionManager)
+      .useValue({ query: async () => ({ rows: [] }) })
+      .compile();
+
+    expect(module.get(TorneosController)).toBeInstanceOf(TorneosController);
+    expect(module.get(JoinTournament)).toBeInstanceOf(JoinTournament);
+    expect(module.get(ListJoinRequests)).toBeInstanceOf(ListJoinRequests);
+    expect(module.get(ResolveJoinRequest)).toBeInstanceOf(ResolveJoinRequest);
+    expect(module.get(GenerateInvitationLink)).toBeInstanceOf(GenerateInvitationLink);
+    expect(module.get(ResolveInvitationLink)).toBeInstanceOf(ResolveInvitationLink);
+  });
+});

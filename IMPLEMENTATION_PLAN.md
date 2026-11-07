@@ -57,21 +57,40 @@ Si el handler no tiene `@Roles`, el guard nuevo no restringe. Login, registro, g
 - Spec del guard cubre rol permitido, rol ausente, sin metadata y ruta pública.
 - `npx vitest run src/auth/roles.guard.spec.ts` y `tsc -p tsconfig.build.json --noEmit`.
 
-## 6. Fuera de alcance: ingreso a torneos (otra rama)
+## 6. Ingreso a torneos (rama `dev-torneo-visibilidad`)
 
-Esta rama solo deja la autorización por rol. La lógica de ingreso se implementa en otra rama.
+Reglas de negocio:
 
-Reglas de negocio a implementar:
+- Un `JUGADOR` **entra directamente** a un torneo de visibilidad `publico`.
+- En un torneo `privado` el `JUGADOR` **solicita el ingreso**. La solicitud la **acepta o rechaza** el `SUPERVISOR` de ese torneo o el `ADMIN` que lo organiza (y el `SADMIN`).
+- Al aceptar (o al entrar directo a uno público) se crea la fila en `torneo_participantes`, que es lo que exige `fn_validar_pronostico` para guardar pronósticos.
 
-- Un `JUGADOR` puede **entrar directamente** a un torneo de visibilidad `publico`.
-- Para un torneo `privado`, el `JUGADOR` **solicita el ingreso**. La solicitud la **acepta o rechaza** el `SUPERVISOR` del torneo o el `ADMIN` que lo organiza (y el `SADMIN`, que tiene todos los permisos).
-- Al aceptarse el ingreso (o entrar directo a uno público) se crea la fila en `torneo_participantes`, que es lo que exige `fn_validar_pronostico` para guardar pronósticos.
+Implementado:
 
-Estado actual del esquema (`database/schema.sql`) para tener en cuenta:
+- **Esquema** (`database/schema.sql`): tabla `torneo_solicitudes` (`pendiente`/`aceptada`/`rechazada`, una sola pendiente por jugador y torneo, se puede volver a solicitar tras un rechazo), trigger `fn_validar_solicitud` y CHECK `torneos_token_visibilidad_ck` (un torneo público no lleva token). Hay que volver a correr el script en las bases ya creadas.
+- **Dominio** (`src/domain/tournament-join-request/`): entidad, model y puertos.
+- **Aplicación** (`src/application/tournaments/`): `JoinTournament`, `ListJoinRequests`, `ResolveJoinRequest`. La autorización por torneo (`SADMIN`, organizador o supervisor *de ese torneo*) vive en el caso de uso; el rol `SUPERVISOR` solo habilita la ruta.
+- **Infraestructura**: repositorios Postgres en `src/infrastructure/persistence/pg-*`. Aceptar actualiza la solicitud y crea el participante en una misma transacción.
+- **HTTP** (`src/torneos/`): errores traducidos a 404/403/409 por `TournamentErrorFilter`.
 
-- `torneos.visibilidad` ya distingue `publico` y `privado`, y `torneos.token_invitacion` existe para el link de invitación de los privados.
-- `torneo_participantes` guarda solo a quienes ya participan. **No hay tabla ni estado para solicitudes pendientes**: hará falta modelarla (por ejemplo `torneo_solicitudes` con estado `pendiente`/`aceptada`/`rechazada`) y decidir si el token de invitación evita la aprobación.
-- `torneo_supervisores` define quién es supervisor de cada torneo; la autorización de aprobar debe comprobar que el usuario sea supervisor **de ese torneo** o su organizador, no solo tener el rol `SUPERVISOR` (el rol solo habilita; la pertenencia al torneo se valida en el caso de uso).
+| Ruta | Roles | Respuesta |
+| --- | --- | --- |
+| `POST /torneos/:torneoId/unirse` | JUGADOR | 201 `ingresado` (público) o 202 `solicitud_pendiente` (privado) |
+| `GET /torneos/:torneoId/solicitudes?estado=` | ADMIN, SUPERVISOR | lista |
+| `POST /torneos/solicitudes/:solicitudId/aceptar` | ADMIN, SUPERVISOR | 200 |
+| `POST /torneos/solicitudes/:solicitudId/rechazar` | ADMIN, SUPERVISOR | 200 |
+| `POST /torneos/:torneoId/invitacion` | ADMIN (organizador del torneo) | 201 `{token, ruta}`; regenerar invalida el link anterior; 409 si el torneo es público |
+| `GET /torneos/invitacion/:token` | cualquier rol autenticado | `{torneoId, nombre, redirigirA}`; 404 si el token no existe |
 
-Rutas previstas (a definir en esa rama): solicitar ingreso, listar solicitudes del torneo, aceptar y rechazar solicitud. La ruta `POST /torneos/:torneoId/unirse` de esta rama pasará a cubrir el ingreso directo a públicos y la creación de la solicitud en privados.
+`SADMIN` pasa todas. `POST /torneos` y `PATCH /torneos/:torneoId` siguen respondiendo 501.
 
+Link de invitación (`token_invitacion`, resuelto): en un torneo privado **solo redirige** al torneo; **no da ingreso**, entrar sigue exigiendo `POST /torneos/:torneoId/unirse` (solicitud pendiente). **Solo el organizador del torneo (y el SADMIN)** puede generarlo; un supervisor no. Regenerarlo reemplaza el token y deja inválido el anterior. Casos de uso `GenerateInvitationLink` y `ResolveInvitationLink`; `TorneosModule` instancia `TokenService` por su cuenta porque `AuthModule` no exporta `TokenIssuer`.
+
+## 7. Edición de roles de usuarios
+
+Regla de negocio: dentro de la edición de usuarios hay un método **solo para `SADMIN`** que reemplaza los roles de un usuario.
+
+- Ruta: `PATCH /usuarios/:usuarioId/roles`, body `{ "roles": ["ADMIN", ...] }`, respuesta `{ id, email, roles }`. `PATCH /usuarios/:id` para otros campos del perfil queda para otra tarea.
+- Caso de uso `UpdateUserRoles` (`src/application/users/`): roles no vacíos, sin repetidos y dentro de `SADMIN|ADMIN|SUPERVISOR|JUGADOR|INVITADO` (400); usuario inexistente 404; no-SADMIN 403; un `SADMIN` no puede quitarse a sí mismo el rol `SADMIN` (409). El reemplazo corre en una transacción (`RoleRepository.replaceForUser`).
+- HTTP en `src/usuarios/` (`UsuariosModule`, `UserErrorFilter`).
+- Pendiente: todavía no hay forma de asignar supervisores a un torneo (`torneo_supervisores`); tener el rol `SUPERVISOR` solo habilita las rutas.
