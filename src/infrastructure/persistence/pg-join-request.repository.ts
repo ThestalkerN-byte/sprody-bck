@@ -1,0 +1,101 @@
+import { Injectable } from '@nestjs/common';
+import { UUID } from 'crypto';
+import { type JoinRequestStatus } from '../../domain/tournament-join-request/iTournamentJoinRequest.js';
+import { JoinRequestRepository } from '../../domain/tournament-join-request/join-request.repository.js';
+import { TournamentJoinRequest } from '../../domain/tournament-join-request/tournamentJoinRequest.js';
+import {
+  toTournamentJoinRequest,
+  toTournamentJoinRequestModel,
+  type TournamentJoinRequestModel,
+} from '../../domain/tournament-join-request/tournamentJoinRequest.model.js';
+import { JoinRequestAlreadyPendingError } from '../../application/tournaments/errors.js';
+import { ConnectionManager } from '../database/connectionManager.js';
+import { isUniqueViolation } from './pg-errors.js';
+
+const COLUMNS = `id, torneo_id, usuario_id, estado, solicitada_en, resuelta_en, resuelta_por`;
+
+@Injectable()
+export class PgJoinRequestRepository extends JoinRequestRepository {
+  constructor(private readonly db: ConnectionManager) {
+    super();
+  }
+
+  async insert(request: TournamentJoinRequest): Promise<TournamentJoinRequest> {
+    const row = toTournamentJoinRequestModel(request);
+    try {
+      const result = await this.db.query<TournamentJoinRequestModel>(
+        `INSERT INTO torneo_solicitudes (id, torneo_id, usuario_id, estado, solicitada_en)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING ${COLUMNS}`,
+        [row.id, row.torneo_id, row.usuario_id, row.estado, row.solicitada_en],
+      );
+      return toTournamentJoinRequest(result.rows[0]);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new JoinRequestAlreadyPendingError();
+      }
+      throw error;
+    }
+  }
+
+  async findById(id: UUID): Promise<TournamentJoinRequest | null> {
+    const result = await this.db.query<TournamentJoinRequestModel>(
+      `SELECT ${COLUMNS} FROM torneo_solicitudes WHERE id = $1`,
+      [id],
+    );
+    return result.rows[0] ? toTournamentJoinRequest(result.rows[0]) : null;
+  }
+
+  async findPending(
+    tournamentId: UUID,
+    userId: UUID,
+  ): Promise<TournamentJoinRequest | null> {
+    const result = await this.db.query<TournamentJoinRequestModel>(
+      `SELECT ${COLUMNS} FROM torneo_solicitudes
+       WHERE torneo_id = $1 AND usuario_id = $2 AND estado = 'pendiente'`,
+      [tournamentId, userId],
+    );
+    return result.rows[0] ? toTournamentJoinRequest(result.rows[0]) : null;
+  }
+
+  async listByTournament(
+    tournamentId: UUID,
+    status?: JoinRequestStatus,
+  ): Promise<TournamentJoinRequest[]> {
+    const result = await this.db.query<TournamentJoinRequestModel>(
+      `SELECT ${COLUMNS} FROM torneo_solicitudes
+       WHERE torneo_id = $1 AND ($2::text IS NULL OR estado = $2)
+       ORDER BY solicitada_en ASC`,
+      [tournamentId, status ?? null],
+    );
+    return result.rows.map(toTournamentJoinRequest);
+  }
+
+  async resolve(
+    requestId: UUID,
+    status: 'aceptada' | 'rechazada',
+    resolverId: UUID,
+    now: Date,
+  ): Promise<TournamentJoinRequest | null> {
+    return this.db.withTransaction(async (client) => {
+      const result = await client.query<TournamentJoinRequestModel>(
+        `UPDATE torneo_solicitudes
+         SET estado = $2, resuelta_en = $3, resuelta_por = $4
+         WHERE id = $1 AND estado = 'pendiente'
+         RETURNING ${COLUMNS}`,
+        [requestId, status, now, resolverId],
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      if (status === 'aceptada') {
+        await client.query(
+          `INSERT INTO torneo_participantes (torneo_id, usuario_id, fecha_alta)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (torneo_id, usuario_id) DO NOTHING`,
+          [row.torneo_id, row.usuario_id, now],
+        );
+      }
+      return toTournamentJoinRequest(row);
+    });
+  }
+}

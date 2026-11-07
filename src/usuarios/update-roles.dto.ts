@@ -1,0 +1,13 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { ArrayNotEmpty, ArrayUnique, IsArray, IsIn } from 'class-validator';
+
+export const ROLE_NAMES = ['SADMIN', 'ADMIN', 'SUPERVISOR', 'JUGADOR', 'INVITADO'] as const;
+
+export class UpdateRolesDto {
+  @ApiProperty({ enum: ROLE_NAMES, isArray: true, example: ['ADMIN'] })
+  @IsArray({ message: 'Debe ser una lista de roles' })
+  @ArrayNotEmpty({ message: 'Debe indicar al menos un rol' })
+  @ArrayUnique({ message: 'Los roles no pueden repetirse' })
+  @IsIn(ROLE_NAMES, { each: true, message: 'Algún rol no es válido' })
+  roles!: string[];
+}

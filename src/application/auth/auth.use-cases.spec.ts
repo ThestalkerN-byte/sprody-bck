@@ -464,6 +464,16 @@ class MemoryRoles extends RoleRepository {
     );
   }
 
+  findIdsByNames(names: string[]): Promise<Map<string, UUID>> {
+    return Promise.resolve(
+      new Map(names.filter((n) => n === PLAYER_ROLE_NAME).map((n) => [n, this.playerRoleId])),
+    );
+  }
+
+  replaceForUser(): Promise<void> {
+    return Promise.resolve();
+  }
+
   assign(userId: UUID, roleId: UUID): void {
     this.lastRoleId = roleId;
     this.roles.set(userId, [roleId === this.playerRoleId ? 'JUGADOR' : 'ADMIN']);
