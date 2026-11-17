@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
@@ -31,42 +32,56 @@ export function toPlaceId({ value }: { value: unknown }): unknown {
 }
 
 export class RegisterDto {
+  /** Nombre del jugador (máx. 120 caracteres). */
+  @ApiProperty({ example: 'German' })
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'Es obligatorio' })
   @MaxLength(120)
   nombre!: string;
 
+  /** Apellido del jugador (máx. 120 caracteres). */
+  @ApiProperty({ example: 'Campodonico' })
   @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'Es obligatorio' })
   @MaxLength(120)
   apellido!: string;
 
+  /** Correo electrónico, único en el sistema (máx. 255 caracteres). */
+  @ApiProperty({ example: 'german@example.com' })
   @Transform(trimString)
   @IsNotEmpty({ message: 'Es obligatorio' })
   @IsEmail({}, { message: 'El correo no es válido' })
   @MaxLength(255)
   email!: string;
 
+  /** Id del país (entero positivo). */
+  @ApiProperty({ example: 11 })
   @Transform(toPlaceId)
   @IsNotEmpty({ message: 'Es obligatorio' })
   @IsInt({ message: 'No es válido' })
   @Min(1, { message: 'No es válido' })
   paisId!: number;
 
+  /** Id de la provincia (entero positivo). */
+  @ApiProperty({ example: 3656 })
   @Transform(toPlaceId)
   @IsNotEmpty({ message: 'Es obligatorio' })
   @IsInt({ message: 'No es válido' })
   @Min(1, { message: 'No es válido' })
   provinciaId!: number;
 
+  /** Id de la ciudad (entero positivo). */
+  @ApiProperty({ example: 154321 })
   @Transform(toPlaceId)
   @IsNotEmpty({ message: 'Es obligatorio' })
   @IsInt({ message: 'No es válido' })
   @Min(1, { message: 'No es válido' })
   ciudadId!: number;
 
+  /** Fecha de nacimiento en formato YYYY-MM-DD. */
+  @ApiProperty({ example: '1995-05-05' })
   @Transform(trimString)
   @IsNotEmpty({ message: 'Es obligatorio' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
@@ -74,11 +89,15 @@ export class RegisterDto {
   })
   fechaNacimiento!: string;
 
+  /** Contraseña. Mínimo 8 caracteres, con al menos una letra y un número. */
+  @ApiProperty({ example: 'Clave1234' })
   @IsString()
   @IsNotEmpty({ message: 'Es obligatorio' })
   @Validate(PasswordPolicyConstraint)
   contrasena!: string;
 
+  /** Repetición de la contraseña; debe coincidir con `contrasena`. */
+  @ApiProperty({ example: 'Clave1234' })
   @IsString()
   @IsNotEmpty({ message: 'Es obligatorio' })
   @Validate(PasswordsMatchConstraint, ['contrasena'])

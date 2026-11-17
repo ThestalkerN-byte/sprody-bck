@@ -10,7 +10,9 @@ export class AppController {
 
   @Public()
   @Get()
-  @ApiOperation({ summary: 'Comprueba que la API está en marcha' })
+  @ApiOperation({ summary: 'Comprueba que la API está en marcha',
+    description: 'Ruta pública (no requiere Bearer). Sirve como health check: devuelve un texto fijo si el servidor responde.',
+  })
   @ApiOkResponse({
     description: 'Texto de bienvenida',
     schema: { type: 'string', example: 'Hello World!' },

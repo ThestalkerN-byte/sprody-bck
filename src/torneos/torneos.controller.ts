@@ -13,7 +13,17 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiAcceptedResponse,
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CreateTournament } from '../application/tournaments/create-tournament.js';
 import { UpdateTournament } from '../application/tournaments/update-tournament.js';
@@ -35,6 +45,21 @@ import { UpdateTournamentDto } from './dto/update-tournament.dto.js';
 import { AssignSupervisorDto } from './dto/assign-supervisor.dto.js';
 import { toAssignedSupervisor, toPublicSupervisor } from './supervisor.presenter.js';
 import { toPublicTournament } from './tournament.presenter.js';
+import { ApiErrors } from '../swagger/api-errors.decorator.js';
+import { TournamentResponseDto } from './dto/tournament.response.dto.js';
+import {
+  JoinedResponseDto,
+  JoinRequestPendingResponseDto,
+  JoinRequestResponseDto,
+} from './dto/join-request.response.dto.js';
+import {
+  AssignedSupervisorResponseDto,
+  SupervisorResponseDto,
+} from './dto/supervisor.response.dto.js';
+import {
+  InvitationCreatedResponseDto,
+  InvitationTargetResponseDto,
+} from './dto/invitation.response.dto.js';
 
 /** Fecha ISO -> Date; `null` y `undefined` se conservan. */
 function toDate(value: string | null | undefined): Date | null | undefined {
@@ -47,6 +72,7 @@ const ESTADOS = {
 } as const;
 
 @ApiTags('torneos')
+@ApiBearerAuth()
 @Controller('torneos')
 export class TorneosController {
   constructor(
@@ -64,7 +90,16 @@ export class TorneosController {
 
   @Post()
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Crear torneo' })
+  @ApiOperation({
+    summary: 'Crear torneo',
+    description:
+      'Crea un torneo cuyo organizador es el usuario autenticado. Solo ADMIN o SADMIN. ' +
+      'El deporte (y la plantilla, si se envía) deben existir y estar disponibles; la fecha límite de pronósticos debe ser futura. ' +
+      'Por defecto el criterio de desempate es `puntos_aciertos_fecha` y los puestos con premio son 0. ' +
+      'La respuesta no incluye el token de invitación: para un torneo privado se genera aparte.',
+  })
+  @ApiCreatedResponse({ type: TournamentResponseDto, description: 'Torneo creado' })
+  @ApiErrors(400, 401)
   async crear(@Body() dto: CreateTournamentDto, @Req() request: AuthRequest) {
     const auth = requireAuth(request);
     const tournament = await this.createTournament.execute(
@@ -89,15 +124,30 @@ export class TorneosController {
   // Ruta literal: va antes de cualquier ':torneoId' de un solo segmento.
   @Get('invitacion/:token')
   @ApiOperation({
-    summary: 'Resuelve un link de invitación: indica a qué torneo ir (no suma al usuario)',
+    summary: 'Resolver link de invitación',
+    description:
+      'Dado el token de un link de invitación, indica a qué torneo redirigir. Solo redirige: no suma al usuario ' +
+      'al torneo ni crea una solicitud; para ingresar hay que llamar luego a "unirse". Requiere sesión.',
   })
+  @ApiParam({ name: 'token', description: 'Token opaco del link de invitación', example: 'q1w2e3r4t5y6u7i8o9p0' })
+  @ApiOkResponse({ type: InvitationTargetResponseDto, description: 'Torneo al que apunta la invitación' })
+  @ApiErrors(401, 404)
   async resolverInvitacion(@Param('token') token: string) {
     return toInvitationTarget(await this.resolveInvitation.execute(token));
   }
 
   @Post(':torneoId/invitacion')
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Genera (o reemplaza) el link de invitación de un torneo privado' })
+  @ApiOperation({
+    summary: 'Generar link de invitación',
+    description:
+      'Genera el link de invitación de un torneo privado; si ya había uno, lo reemplaza y el anterior deja de servir. ' +
+      'Solo el organizador de ese torneo, o SADMIN (un supervisor no alcanza; si no, 403). ' +
+      'Si el torneo es público responde 409.',
+  })
+  @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
+  @ApiCreatedResponse({ type: InvitationCreatedResponseDto, description: 'Link de invitación generado' })
+  @ApiErrors(400, 401, 404, 409)
   async generarInvitacion(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Req() request: AuthRequest,
@@ -112,7 +162,17 @@ export class TorneosController {
 
   @Patch(':torneoId')
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Editar parcialmente un torneo (organizador o SADMIN)' })
+  @ApiOperation({
+    summary: 'Editar torneo',
+    description:
+      'Edición parcial: solo se modifican los campos enviados (al menos uno; `ciudad`, `complejo` y `fechaLimitePronosticos` aceptan null para vaciarlos). ' +
+      'Solo el organizador de ese torneo, o SADMIN (si no, 403). ' +
+      'Responde 409 si se cambia el deporte o el formato con participantes, equipos o partidos ya cargados, o la cantidad de rondas con partidos. ' +
+      'Al cambiar la visibilidad se invalida el link de invitación vigente.',
+  })
+  @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
+  @ApiOkResponse({ type: TournamentResponseDto, description: 'Torneo actualizado' })
+  @ApiErrors(400, 401, 404, 409)
   async gestionar(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Body() dto: UpdateTournamentDto,
@@ -141,8 +201,20 @@ export class TorneosController {
   @Post(':torneoId/unirse')
   @Roles('JUGADOR')
   @ApiOperation({
-    summary: 'Unirse a un torneo: público entra directo, privado crea una solicitud pendiente',
+    summary: 'Unirse a un torneo',
+    description:
+      'Solo JUGADOR. En un torneo público el usuario ingresa directo (201 `{ resultado: "ingresado" }`). ' +
+      'En un torneo privado se crea una solicitud pendiente (202 `{ resultado: "solicitud_pendiente", solicitud }`) ' +
+      'que debe resolver el organizador o un supervisor. ' +
+      'Responde 409 si el usuario ya participa o ya tiene una solicitud pendiente.',
   })
+  @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
+  @ApiCreatedResponse({ type: JoinedResponseDto, description: 'Torneo público: ingreso directo' })
+  @ApiAcceptedResponse({
+    type: JoinRequestPendingResponseDto,
+    description: 'Torneo privado: solicitud de ingreso creada y pendiente',
+  })
+  @ApiErrors(400, 401, 404, 409)
   async unirse(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Req() request: AuthRequest,
@@ -164,7 +236,21 @@ export class TorneosController {
 
   @Get(':torneoId/solicitudes')
   @Roles('ADMIN', 'SUPERVISOR')
-  @ApiOperation({ summary: 'Lista las solicitudes de ingreso del torneo' })
+  @ApiOperation({
+    summary: 'Listar solicitudes de ingreso',
+    description:
+      'Lista las solicitudes de ingreso del torneo, opcionalmente filtradas por estado. ' +
+      'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403).',
+  })
+  @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
+  @ApiQuery({
+    name: 'estado',
+    required: false,
+    enum: ['pendiente', 'aceptada', 'rechazada'],
+    description: 'Filtra por estado de la solicitud; sin valor devuelve todas',
+  })
+  @ApiOkResponse({ type: [JoinRequestResponseDto], description: 'Solicitudes del torneo' })
+  @ApiErrors(400, 401, 404)
   async solicitudes(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Query('estado', new ParseEnumPipe(ESTADOS, { optional: true }))
@@ -183,8 +269,15 @@ export class TorneosController {
   @Post(':torneoId/supervisores')
   @Roles('ADMIN')
   @ApiOperation({
-    summary: 'Asigna un supervisor al torneo (le otorga el rol SUPERVISOR si falta); organizador o SADMIN',
+    summary: 'Asignar supervisor',
+    description:
+      'Asigna un usuario como supervisor del torneo y le otorga el rol SUPERVISOR si todavía no lo tiene. ' +
+      'Solo el organizador de ese torneo, o SADMIN (si no, 403). ' +
+      'Responde 404 si el usuario no existe y 409 si es el organizador del torneo o ya es supervisor (de este u otro torneo).',
   })
+  @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
+  @ApiCreatedResponse({ type: AssignedSupervisorResponseDto, description: 'Supervisor asignado' })
+  @ApiErrors(400, 401, 404, 409)
   async asignarSupervisor(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Body() dto: AssignSupervisorDto,
@@ -202,7 +295,16 @@ export class TorneosController {
   @Delete(':torneoId/supervisores/:usuarioId')
   @HttpCode(204)
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Quita un supervisor del torneo (conserva su rol); organizador o SADMIN' })
+  @ApiOperation({
+    summary: 'Quitar supervisor',
+    description:
+      'Quita al usuario como supervisor del torneo; conserva su rol SUPERVISOR. ' +
+      'Solo el organizador de ese torneo, o SADMIN (si no, 403). Responde 404 si el usuario no era supervisor de ese torneo.',
+  })
+  @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
+  @ApiParam({ name: 'usuarioId', format: 'uuid', description: 'Identificador del usuario supervisor a quitar' })
+  @ApiNoContentResponse({ description: 'Supervisor quitado (sin contenido)' })
+  @ApiErrors(400, 401, 404)
   async quitarSupervisor(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Param('usuarioId', ParseUUIDPipe) usuarioId: string,
@@ -218,7 +320,15 @@ export class TorneosController {
 
   @Get(':torneoId/supervisores')
   @Roles('ADMIN', 'SUPERVISOR')
-  @ApiOperation({ summary: 'Lista los supervisores del torneo' })
+  @ApiOperation({
+    summary: 'Listar supervisores',
+    description:
+      'Lista los supervisores asignados al torneo. ' +
+      'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403).',
+  })
+  @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
+  @ApiOkResponse({ type: [SupervisorResponseDto], description: 'Supervisores del torneo' })
+  @ApiErrors(400, 401, 404)
   async supervisores(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Req() request: AuthRequest,
@@ -234,7 +344,16 @@ export class TorneosController {
   @Post('solicitudes/:solicitudId/aceptar')
   @HttpCode(200)
   @Roles('ADMIN', 'SUPERVISOR')
-  @ApiOperation({ summary: 'Acepta una solicitud de ingreso y suma al jugador al torneo' })
+  @ApiOperation({
+    summary: 'Aceptar solicitud de ingreso',
+    description:
+      'Acepta una solicitud pendiente y suma al jugador al torneo. ' +
+      'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403). ' +
+      'Responde 409 si la solicitud ya fue resuelta.',
+  })
+  @ApiParam({ name: 'solicitudId', format: 'uuid', description: 'Identificador de la solicitud de ingreso' })
+  @ApiOkResponse({ type: JoinRequestResponseDto, description: 'Solicitud resuelta como aceptada' })
+  @ApiErrors(400, 401, 404, 409)
   aceptar(
     @Param('solicitudId', ParseUUIDPipe) solicitudId: string,
     @Req() request: AuthRequest,
@@ -245,7 +364,16 @@ export class TorneosController {
   @Post('solicitudes/:solicitudId/rechazar')
   @HttpCode(200)
   @Roles('ADMIN', 'SUPERVISOR')
-  @ApiOperation({ summary: 'Rechaza una solicitud de ingreso' })
+  @ApiOperation({
+    summary: 'Rechazar solicitud de ingreso',
+    description:
+      'Rechaza una solicitud pendiente; el jugador no ingresa al torneo. ' +
+      'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403). ' +
+      'Responde 409 si la solicitud ya fue resuelta.',
+  })
+  @ApiParam({ name: 'solicitudId', format: 'uuid', description: 'Identificador de la solicitud de ingreso' })
+  @ApiOkResponse({ type: JoinRequestResponseDto, description: 'Solicitud resuelta como rechazada' })
+  @ApiErrors(400, 401, 404, 409)
   rechazar(
     @Param('solicitudId', ParseUUIDPipe) solicitudId: string,
     @Req() request: AuthRequest,

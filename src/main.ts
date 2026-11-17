@@ -33,12 +33,24 @@ async function bootstrap() {
 
   const config = new DocumentBuilder()
     .setTitle('Sprody')
-    .setDescription('API del backend de Sprody')
+    .setDescription(
+      [
+        'API del backend de Sprody.',
+        '',
+        '**Cómo probar rutas protegidas:** ejecutá `POST /auth/login`, copiá el `accessToken` de la respuesta y pegalo en **Authorize** (esquema Bearer). El token queda guardado en el navegador.',
+        '',
+        '**Roles:** cada ruta indica el rol exigido en su respuesta 403 y en la extensión `x-roles`. `SADMIN` está autorizado en todas.',
+        '',
+        '**Errores:** el cuerpo es `{ statusCode, message, error }`; los de validación son `{ statusCode: 400, message: \'Datos inválidos\', errors: [{ field, message }] }`.',
+      ].join('\n'),
+    )
     .setVersion('0.0.1')
     .addBearerAuth()
     .build();
   const documentFactory = () => SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, documentFactory);
+  SwaggerModule.setup('api', app, documentFactory, {
+    swaggerOptions: { persistAuthorization: true },
+  });
 
   await app.listen(process.env.PORT ?? 3000);
 }

@@ -7,7 +7,13 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import {
   AuthCookieWriter,
@@ -27,6 +33,8 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { ApiErrors } from '../swagger/api-errors.decorator.js';
+import { AuthResponseDto, PublicUserResponseDto } from './dto/public-user.response.dto.js';
 import { Public } from './public.decorator.js';
 
 @ApiTags('auth')
@@ -45,7 +53,13 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  @ApiOperation({ summary: 'Registra un jugador e inicia sesión' })
+  @ApiOperation({
+    summary: 'Registra un jugador e inicia sesión',
+    description:
+      'Crea la cuenta con rol JUGADOR e inicia sesión de inmediato. Además setea las cookies httpOnly `sprody_access` y `sprody_refresh`. Devuelve el accessToken y el usuario en el cuerpo.',
+  })
+  @ApiCreatedResponse({ type: AuthResponseDto })
+  @ApiErrors(400, 409)
   async register(
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) response: Response,
@@ -58,7 +72,13 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Inicia sesión' })
+  @ApiOperation({
+    summary: 'Inicia sesión',
+    description:
+      'Valida correo y contraseña. Además setea las cookies httpOnly `sprody_access` y `sprody_refresh`. Devuelve el accessToken y el usuario en el cuerpo. Responde 401 si las credenciales son incorrectas y 403 si la cuenta está inactiva.',
+  })
+  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiErrors(400, 401, 403)
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) response: Response,
@@ -70,7 +90,14 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Cierra la sesión y revoca el refresh' })
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Cierra la sesión y revoca el refresh',
+    description:
+      'Revoca el refresh token de la cookie `sprody_refresh` (si existe) y borra las cookies de sesión. Requiere sesión; también se permite si el usuario debe cambiar la contraseña.',
+  })
+  @ApiOkResponse({ schema: { type: 'object', properties: { message: { type: 'string', example: 'Sesión cerrada' } } } })
+  @ApiErrors(401)
   async logout(
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: Response,
@@ -84,7 +111,13 @@ export class AuthController {
   @Public()
   @Post('refresh')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Rota el refresh y emite un access token nuevo' })
+  @ApiOperation({
+    summary: 'Rota el refresh y emite un access token nuevo',
+    description:
+      'Lee el refresh token de la cookie `sprody_refresh` (no recibe cuerpo), lo rota y emite un nuevo access token. Además setea las cookies httpOnly `sprody_access` y `sprody_refresh`. Devuelve el accessToken y el usuario en el cuerpo. Responde 401 si la cookie falta, expiró o fue revocada.',
+  })
+  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiErrors(401)
   async refresh(
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: Response,
@@ -97,7 +130,13 @@ export class AuthController {
   @Public()
   @Post('forgot-password')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Pide un token para restablecer la contraseña' })
+  @ApiOperation({
+    summary: 'Pide un token para restablecer la contraseña',
+    description:
+      'Si el correo pertenece a una cuenta, se genera un token de un solo uso y se notifica. Por seguridad la respuesta es siempre la misma, exista o no la cuenta.',
+  })
+  @ApiOkResponse({ schema: { type: 'object', properties: { message: { type: 'string', example: 'Si el correo está registrado, vas a recibir instrucciones para restablecer la contraseña.' } } } })
+  @ApiErrors(400)
   forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.forgotPasswordUseCase.execute(dto.email);
   }
@@ -105,7 +144,13 @@ export class AuthController {
   @Public()
   @Post('reset-password')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Restablece la contraseña con el token de un solo uso' })
+  @ApiOperation({
+    summary: 'Restablece la contraseña con el token de un solo uso',
+    description:
+      'Cambia la contraseña usando el token recibido por forgot-password. Responde 400 si los datos no cumplen la política o no coinciden, o si el enlace es inválido, expiró o ya fue usado.',
+  })
+  @ApiOkResponse({ schema: { type: 'object', properties: { message: { type: 'string', example: 'Contraseña actualizada' } } } })
+  @ApiErrors(400)
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.resetPasswordUseCase.execute(
       dto.token,
@@ -116,7 +161,14 @@ export class AuthController {
 
   @Post('change-password')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Cambia la contraseña de la sesión actual' })
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Cambia la contraseña de la sesión actual',
+    description:
+      'Requiere la contraseña actual y una nueva distinta que cumpla la política. Abre una sesión nueva: setea las cookies httpOnly `sprody_access` y `sprody_refresh` y devuelve el accessToken y el usuario en el cuerpo. Es una de las rutas permitidas cuando el usuario debe cambiar la contraseña. Responde 400 si la actual es incorrecta o la nueva es inválida.',
+  })
+  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiErrors(400, 401)
   async changePassword(
     @Body() dto: ChangePasswordDto,
     @Req() request: AuthRequest,
@@ -133,7 +185,14 @@ export class AuthController {
   }
 
   @Get('me')
-  @ApiOperation({ summary: 'Devuelve el usuario de la sesión' })
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Devuelve el usuario de la sesión',
+    description:
+      'Devuelve el usuario autenticado con sus roles. Es una de las rutas permitidas cuando el usuario debe cambiar la contraseña.',
+  })
+  @ApiOkResponse({ type: PublicUserResponseDto })
+  @ApiErrors(401)
   me(@Req() request: AuthRequest) {
     const auth = requireAuth(request);
     return toPublicUser(auth.user, auth.roles);
