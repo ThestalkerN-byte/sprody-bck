@@ -53,7 +53,7 @@ export class PgPasswordResetRepository extends PasswordResetRepository {
       `UPDATE recuperaciones_password
        SET usado_en = $2
        WHERE id = $1 AND usado_en IS NULL AND expira_en > $2`,
-      [id, usedAt, usedAt],
+      [id, usedAt],
     );
     return (result.rowCount ?? 0) > 0;
   }
