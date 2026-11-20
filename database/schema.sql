@@ -15,6 +15,9 @@ CREATE SCHEMA IF NOT EXISTS public;
 GRANT USAGE, CREATE ON SCHEMA public TO CURRENT_USER;
 SET search_path TO public;
 
+-- pg_trgm: indices GIN para busquedas ILIKE '%texto%' (listado de torneos).
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 BEGIN;
 
 DROP TABLE IF EXISTS posiciones CASCADE;
@@ -206,6 +209,7 @@ CREATE TABLE torneos (
   criterio_desempate varchar(40) NOT NULL DEFAULT 'puntos_aciertos_fecha',
   puestos_con_premio integer NOT NULL DEFAULT 0,
   token_invitacion varchar(128),
+  descripcion varchar(500),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT torneos_organizador_id_fk FOREIGN KEY (organizador_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
@@ -232,6 +236,9 @@ CREATE INDEX torneos_plantilla_id_idx ON torneos (plantilla_id);
 CREATE INDEX torneos_visibilidad_idx ON torneos (visibilidad);
 CREATE INDEX torneos_ciudad_idx ON torneos (ciudad);
 CREATE INDEX torneos_nombre_lower_idx ON torneos (lower(nombre));
+CREATE INDEX torneos_nombre_trgm_idx ON torneos USING gin (nombre gin_trgm_ops);
+CREATE INDEX torneos_descripcion_trgm_idx ON torneos USING gin (descripcion gin_trgm_ops);
+CREATE INDEX torneos_created_at_idx ON torneos (created_at DESC, id DESC);
 
 CREATE TABLE torneo_reglas_puntuacion (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

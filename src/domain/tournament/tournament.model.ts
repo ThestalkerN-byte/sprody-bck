@@ -21,6 +21,7 @@ export interface TournamentModel {
     criterio_desempate: TieBreakCriterion;
     puestos_con_premio: number;
     token_invitacion: string | null;
+    descripcion: string | null;
     created_at: Date;
     updated_at: Date;
 }
@@ -41,6 +42,7 @@ export function toTournament(model: TournamentModel): Tournament {
         model.criterio_desempate,
         model.puestos_con_premio,
         model.token_invitacion,
+        model.descripcion ?? null,
     );
 }
 
@@ -63,6 +65,7 @@ export function toTournamentModel(
         criterio_desempate: tournament.tieBreakCriterion,
         puestos_con_premio: tournament.prizePlaces,
         token_invitacion: tournament.invitationToken,
+        descripcion: tournament.description,
         created_at: timestamps.createdAt,
         updated_at: timestamps.updatedAt,
     };

@@ -44,6 +44,15 @@ import { User } from '../../domain/abstract/users/user.js';
 import { TournamentSupervisor } from '../../domain/tournament-supervisor/tournamentSupervisor.js';
 import { type SupervisorSummary } from '../../domain/tournament-supervisor/supervisorSummary.js';
 
+import { ListTournaments } from './list-tournaments.js';
+import { NotAuthenticatedError } from '../auth/errors.js';
+import { NotAllowedToListAllTournamentsError } from './errors.js';
+import { type Page, type PageRequest } from '../../domain/shared/pagination.js';
+import {
+  type TournamentCard,
+  type TournamentSearchCriteria,
+} from '../../domain/tournament/tournament-search.js';
+
 const now = new Date('2026-10-28T12:00:00.000Z');
 const id = (): UUID => randomUUID();
 
@@ -67,6 +76,11 @@ class MemTournaments extends TournamentRepository {
       t.id, t.organizerId, t.sportId, t.templateId, t.name, t.roundCount, t.format, t.visibility,
       t.city, t.venue, t.predictionDeadline, t.tieBreakCriterion, t.prizePlaces, token,
     ));
+  }
+  searchCalls: Array<{ criteria: TournamentSearchCriteria; page: PageRequest }> = [];
+  async search(criteria: TournamentSearchCriteria, page: PageRequest): Promise<Page<TournamentCard>> {
+    this.searchCalls.push({ criteria, page });
+    return { items: [], total: 0, page: page.page, limit: page.limit };
   }
   usageValue = { participants: false, teams: false, matches: false };
   roundChanges: Array<{ from: number; to: number } | null> = [];
@@ -703,5 +717,73 @@ describe('Casos de uso de torneos', () => {
         .rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
       await expect(listSup.execute(asOrganizer(), id())).rejects.toBeInstanceOf(TournamentNotFoundError);
     });
+  });
+});
+
+describe('ListTournaments', () => {
+  let repo: MemTournaments;
+  let listTournaments: ListTournaments;
+  const jugador = { userId: id(), roles: ['JUGADOR'] };
+  const sadmin = { userId: id(), roles: ['SADMIN'] };
+  const base = { page: 2, limit: 12 };
+
+  beforeEach(() => {
+    repo = new MemTournaments();
+    listTournaments = new ListTournaments(repo);
+  });
+
+  it('Explorar anónimo no filtra por pertenencia ni visibilidad (incluye privados)', async () => {
+    await listTournaments.execute(null, base);
+    expect(repo.searchCalls).toEqual([
+      {
+        criteria: { text: undefined, sportId: undefined, visibility: undefined, memberUserId: undefined },
+        page: { page: 2, limit: 12 },
+      },
+    ]);
+  });
+
+  it('Explorar con tipo=privado consulta privados', async () => {
+    await listTournaments.execute(null, { ...base, visibility: 'privado' });
+    expect(repo.searchCalls[0].criteria.visibility).toBe('privado');
+  });
+
+  it('soloMisTorneos usa el actor como miembro', async () => {
+    await listTournaments.execute(jugador, { ...base, onlyMine: true });
+    expect(repo.searchCalls[0].criteria.memberUserId).toBe(jugador.userId);
+  });
+
+  it('soloMisTorneos sin sesión es 401 y no consulta', async () => {
+    await expect(listTournaments.execute(null, { ...base, onlyMine: true })).rejects.toBeInstanceOf(
+      NotAuthenticatedError,
+    );
+    expect(repo.searchCalls).toHaveLength(0);
+  });
+
+  it('todos=true con SADMIN no restringe pertenencia', async () => {
+    await listTournaments.execute(sadmin, { ...base, all: true });
+    expect(repo.searchCalls[0].criteria.memberUserId).toBeUndefined();
+  });
+
+  it('todos=true sin SADMIN es 403 y sin sesión es 401', async () => {
+    await expect(listTournaments.execute(jugador, { ...base, all: true })).rejects.toBeInstanceOf(
+      NotAllowedToListAllTournamentsError,
+    );
+    await expect(listTournaments.execute(null, { ...base, all: true })).rejects.toBeInstanceOf(
+      NotAuthenticatedError,
+    );
+    expect(repo.searchCalls).toHaveLength(0);
+  });
+
+  it('todos y soloMisTorneos juntos es 400', async () => {
+    await expect(
+      listTournaments.execute(sadmin, { ...base, all: true, onlyMine: true }),
+    ).rejects.toBeInstanceOf(ValidationFailedError);
+  });
+
+  it('una búsqueda en blanco no se envía como filtro y otra se recorta', async () => {
+    await listTournaments.execute(null, { ...base, search: '   ' });
+    await listTournaments.execute(null, { ...base, search: '  copa ' });
+    expect(repo.searchCalls[0].criteria.text).toBeUndefined();
+    expect(repo.searchCalls[1].criteria.text).toBe('copa');
   });
 });

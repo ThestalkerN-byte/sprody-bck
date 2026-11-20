@@ -22,6 +22,7 @@ export class Tournament implements ITournament {
         public readonly tieBreakCriterion: TieBreakCriterion,
         public readonly prizePlaces: number,
         public readonly invitationToken: string | null,
+        public readonly description: string | null = null,
     ) {}
 
     /** Devuelve una instancia nueva con los campos indicados cambiados. */
@@ -42,6 +43,7 @@ export class Tournament implements ITournament {
             next.tieBreakCriterion,
             next.prizePlaces,
             next.invitationToken,
+            next.description,
         );
     }
 }

@@ -23,6 +23,7 @@ export interface TournamentFields {
   predictionDeadline: Date | null;
   tieBreakCriterion: TieBreakCriterion;
   prizePlaces: number;
+  description: string | null;
 }
 
 /** Errores de los campos presentes (`undefined` = no enviado); la fecha límite debe ser futura. */
@@ -50,6 +51,9 @@ export function fieldErrors(fields: Partial<TournamentFields>, now: Date): Field
   if (fields.city && fields.city.length > 120) add('ciudad', 'Supera el máximo de 120 caracteres');
   if (fields.venue && fields.venue.length > 150) {
     add('complejo', 'Supera el máximo de 150 caracteres');
+  }
+  if (fields.description && fields.description.length > 500) {
+    add('descripcion', 'Supera el máximo de 500 caracteres');
   }
   if (fields.predictionDeadline) {
     const time = fields.predictionDeadline.getTime();

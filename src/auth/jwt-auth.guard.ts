@@ -12,6 +12,7 @@ import {
   ACCESS_COOKIE,
 } from '../infrastructure/security/auth-cookie.writer.js';
 import { type AuthRequest } from './auth-request.js';
+import { IS_OPTIONAL_AUTH_KEY } from './optional-auth.decorator.js';
 import { IS_PUBLIC_KEY } from './public.decorator.js';
 
 @Injectable()
@@ -24,16 +25,27 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-
-    if (isPublic) {
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, targets)) {
       return true;
     }
 
     const request = context.switchToHttp().getRequest<AuthRequest>();
+    const optional = this.reflector.getAllAndOverride<boolean>(IS_OPTIONAL_AUTH_KEY, targets);
+    try {
+      request.auth = await this.authenticate(request);
+    } catch (error) {
+      // En una ruta con @OptionalAuth un token ausente, inválido o vencido equivale a anónimo.
+      if (optional && error instanceof UnauthorizedException) {
+        request.auth = undefined;
+        return true;
+      }
+      throw error;
+    }
+    return true;
+  }
+
+  private async authenticate(request: AuthRequest): Promise<NonNullable<AuthRequest['auth']>> {
     const token = readAccessToken(request);
 
     if (!token) {
@@ -53,11 +65,10 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Debes iniciar sesión');
     }
 
-    request.auth = {
+    return {
       user,
       roles: await this.roles.findNamesByUserId(user.id),
     };
-    return true;
   }
 }
 
