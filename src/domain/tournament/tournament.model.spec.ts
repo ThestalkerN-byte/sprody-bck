@@ -22,6 +22,7 @@ const row: TournamentModel = {
     criterio_desempate: "puntos_aciertos_fecha",
     puestos_con_premio: 0,
     token_invitacion: null,
+    descripcion: "Torneo de verano",
     created_at: createdAt,
     updated_at: updatedAt,
 };

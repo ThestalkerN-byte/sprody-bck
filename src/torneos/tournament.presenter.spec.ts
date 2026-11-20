@@ -18,6 +18,7 @@ describe('toPublicTournament', () => {
       deporteId: tournament.sportId,
       plantillaId: null,
       nombre: 'Copa',
+      descripcion: null,
       cantidadRondas: 3,
       formato: 'liga',
       visibilidad: 'privado',

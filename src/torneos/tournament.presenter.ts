@@ -6,6 +6,7 @@ export interface PublicTournament {
   deporteId: string;
   plantillaId: string | null;
   nombre: string;
+  descripcion: string | null;
   cantidadRondas: number;
   formato: string;
   visibilidad: string;
@@ -24,6 +25,7 @@ export function toPublicTournament(tournament: Tournament): PublicTournament {
     deporteId: tournament.sportId,
     plantillaId: tournament.templateId,
     nombre: tournament.name,
+    descripcion: tournament.description,
     cantidadRondas: tournament.roundCount,
     formato: tournament.format,
     visibilidad: tournament.visibility,

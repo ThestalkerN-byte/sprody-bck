@@ -25,6 +25,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import type { UUID } from 'crypto';
+import { ListTournaments } from '../application/tournaments/list-tournaments.js';
 import { CreateTournament } from '../application/tournaments/create-tournament.js';
 import { UpdateTournament } from '../application/tournaments/update-tournament.js';
 import { GenerateInvitationLink } from '../application/tournaments/generate-invitation-link.js';
@@ -37,6 +39,10 @@ import { ListSupervisors } from '../application/tournaments/list-supervisors.js'
 import { ResolveJoinRequest } from '../application/tournaments/resolve-join-request.js';
 import { type AuthRequest, requireAuth } from '../auth/auth-request.js';
 import { Roles } from '../auth/roles.decorator.js';
+import { OptionalAuth } from '../auth/optional-auth.decorator.js';
+import { ListTournamentsQueryDto } from './dto/list-tournaments.query.dto.js';
+import { TournamentPageResponseDto } from './dto/tournament-page.response.dto.js';
+import { toTournamentPage } from './tournament-page.presenter.js';
 import { type JoinRequestStatus } from '../domain/tournament-join-request/iTournamentJoinRequest.js';
 import { toInvitationCreated, toInvitationTarget } from './invitation.presenter.js';
 import { toPublicJoinRequest } from './join-request.presenter.js';
@@ -86,6 +92,7 @@ export class TorneosController {
     private readonly assignSupervisor: AssignSupervisor,
     private readonly removeSupervisor: RemoveSupervisor,
     private readonly listSupervisors: ListSupervisors,
+    private readonly listTournaments: ListTournaments,
   ) {}
 
   @Post()
@@ -116,9 +123,41 @@ export class TorneosController {
         predictionDeadline: toDate(dto.fechaLimitePronosticos),
         tieBreakCriterion: dto.criterioDesempate,
         prizePlaces: dto.puestosConPremio,
+        description: dto.descripcion ?? null,
       },
     );
     return toPublicTournament(tournament);
+  }
+
+  @Get()
+  @OptionalAuth()
+  @ApiOperation({
+    summary: 'Listar torneos',
+    description:
+      'Grilla paginada de torneos, ordenada por creación (más nuevo primero). ' +
+      'Sin filtros de pertenencia ("Explorar") no requiere sesión y lista torneos públicos y privados ' +
+      '(los privados aparecen para poder solicitar ingreso; nunca se expone el token de invitación). ' +
+      '`soloMisTorneos=true` requiere sesión (401) y devuelve los torneos donde el usuario es organizador, supervisor o participante. ' +
+      '`todos=true` requiere sesión y rol SADMIN (401/403). `soloMisTorneos` y `todos` juntos responden 400. ' +
+      'Una `busqueda` vacía se ignora. Un token inválido o vencido se trata como pedido anónimo.',
+  })
+  @ApiOkResponse({ type: TournamentPageResponseDto, description: 'Página de torneos' })
+  @ApiErrors(400, 401, 403)
+  async listar(@Query() query: ListTournamentsQueryDto, @Req() request: AuthRequest) {
+    const auth = request.auth;
+    const page = await this.listTournaments.execute(
+      auth ? { userId: auth.user.id, roles: auth.roles } : null,
+      {
+        page: query.page,
+        limit: query.limit,
+        search: query.busqueda,
+        sportId: query.deporteId as UUID | undefined,
+        visibility: query.tipo,
+        onlyMine: query.soloMisTorneos === true,
+        all: query.todos === true,
+      },
+    );
+    return toTournamentPage(page);
   }
 
   // Ruta literal: va antes de cualquier ':torneoId' de un solo segmento.
@@ -193,6 +232,7 @@ export class TorneosController {
         predictionDeadline: toDate(dto.fechaLimitePronosticos),
         tieBreakCriterion: dto.criterioDesempate,
         prizePlaces: dto.puestosConPremio,
+        description: dto.descripcion,
       },
     );
     return toPublicTournament(tournament);

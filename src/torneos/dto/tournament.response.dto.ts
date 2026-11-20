@@ -35,6 +35,10 @@ export class TournamentResponseDto {
   @ApiProperty({ enum: VISIBILIDADES, example: 'privado' })
   visibilidad!: string;
 
+  /** Descripción del torneo, si se informó. */
+  @ApiProperty({ nullable: true, type: String, example: 'Torneo de verano entre amigos' })
+  descripcion!: string | null;
+
   /** Ciudad sede, si se informó. */
   @ApiProperty({ nullable: true, type: String, example: 'Córdoba' })
   ciudad!: string | null;
