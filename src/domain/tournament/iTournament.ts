@@ -19,4 +19,5 @@ export interface ITournament {
     readonly tieBreakCriterion: TieBreakCriterion;
     readonly prizePlaces: number;
     readonly invitationToken: string | null;
+    readonly description: string | null;
 }

@@ -72,6 +72,14 @@ export class CreateTournamentDto {
   @MaxLength(150, { message: 'Supera el máximo de 150 caracteres' })
   complejo?: string;
 
+  /** Descripción del torneo (se recorta; máximo 500 caracteres). */
+  @ApiPropertyOptional({ maxLength: 500, example: 'Torneo de verano entre amigos' })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString({ message: 'Debe ser un texto' })
+  @MaxLength(500, { message: 'Supera el máximo de 500 caracteres' })
+  descripcion?: string;
+
   /** Fecha límite (ISO 8601, debe ser futura) para cargar pronósticos. */
   @ApiPropertyOptional({ format: 'date-time', example: '2026-12-01T12:00:00Z' })
   @IsOptional()

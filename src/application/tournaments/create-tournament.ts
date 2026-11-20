@@ -16,6 +16,7 @@ export type CreateTournamentCommand = Pick<
     Pick<
       TournamentFields,
       'templateId' | 'city' | 'venue' | 'predictionDeadline' | 'tieBreakCriterion' | 'prizePlaces'
+      | 'description'
     >
   >;
 
@@ -57,6 +58,7 @@ export class CreateTournament {
       command.tieBreakCriterion ?? 'puntos_aciertos_fecha',
       command.prizePlaces ?? 0,
       null,
+      command.description ?? null,
     );
     await this.tournaments.create(tournament);
     return tournament;

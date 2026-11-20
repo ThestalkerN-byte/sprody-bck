@@ -19,7 +19,7 @@ import {
   trimString,
 } from './create-tournament.dto.js';
 
-/** PATCH parcial: todo opcional; `ciudad`, `complejo` y `fechaLimitePronosticos` aceptan null. */
+/** PATCH parcial: todo opcional; `ciudad`, `complejo`, `descripcion` y `fechaLimitePronosticos` aceptan null. */
 export class UpdateTournamentDto {
   /** Nombre del torneo (se recorta; máximo 150 caracteres). */
   @ApiPropertyOptional({ maxLength: 150, example: 'Copa Sprody 2026' })
@@ -69,6 +69,14 @@ export class UpdateTournamentDto {
   @IsString({ message: 'Debe ser un texto' })
   @MaxLength(150, { message: 'Supera el máximo de 150 caracteres' })
   complejo?: string | null;
+
+  /** Descripción del torneo (máximo 500 caracteres). Enviar null para vaciarla. */
+  @ApiPropertyOptional({ maxLength: 500, example: 'Torneo de verano entre amigos', nullable: true })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @Transform(trimString)
+  @IsString({ message: 'Debe ser un texto' })
+  @MaxLength(500, { message: 'Supera el máximo de 500 caracteres' })
+  descripcion?: string | null;
 
   /** Fecha límite (ISO 8601, debe ser futura) para cargar pronósticos. Enviar null para vaciarlo. */
   @ApiPropertyOptional({ format: 'date-time', example: '2026-12-01T12:00:00Z', nullable: true })

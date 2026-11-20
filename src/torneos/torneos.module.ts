@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ListTournaments } from '../application/tournaments/list-tournaments.js';
 import { CreateTournament } from '../application/tournaments/create-tournament.js';
 import { UpdateTournament } from '../application/tournaments/update-tournament.js';
 import { GenerateInvitationLink } from '../application/tournaments/generate-invitation-link.js';
@@ -105,6 +106,11 @@ import { TorneosController } from './torneos.controller.js';
       useFactory: (t: TournamentRepository, s: TournamentSupervisorRepository) =>
         new ListSupervisors(t, s),
       inject: [TournamentRepository, TournamentSupervisorRepository],
+    },
+    {
+      provide: ListTournaments,
+      useFactory: (t: TournamentRepository) => new ListTournaments(t),
+      inject: [TournamentRepository],
     },
     {
       provide: ResolveInvitationLink,

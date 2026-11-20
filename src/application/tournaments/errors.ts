@@ -95,3 +95,9 @@ export class OrganizerCannotBeSupervisorError extends TournamentApplicationError
     super('El organizador no puede ser supervisor de su propio torneo');
   }
 }
+
+export class NotAllowedToListAllTournamentsError extends TournamentApplicationError {
+  constructor() {
+    super('Solo un SADMIN puede ver todos los torneos');
+  }
+}

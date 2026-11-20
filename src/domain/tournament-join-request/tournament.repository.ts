@@ -1,5 +1,10 @@
 import { UUID } from 'crypto';
+import { type Page, type PageRequest } from '../shared/pagination.js';
 import { Tournament } from '../tournament/tournament.js';
+import {
+  type TournamentCard,
+  type TournamentSearchCriteria,
+} from '../tournament/tournament-search.js';
 
 export interface TournamentUsage {
   participants: boolean;
@@ -22,4 +27,9 @@ export abstract class TournamentRepository {
     rounds: { from: number; to: number } | null,
   ): Promise<void>;
   abstract usage(tournamentId: UUID): Promise<TournamentUsage>;
+  /** Listado paginado para la grilla, ordenado por creación (más nuevo primero). */
+  abstract search(
+    criteria: TournamentSearchCriteria,
+    page: PageRequest,
+  ): Promise<Page<TournamentCard>>;
 }

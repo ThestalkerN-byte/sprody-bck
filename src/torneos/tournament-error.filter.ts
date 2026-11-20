@@ -8,6 +8,7 @@ import {
   InvitationLinkNotFoundError,
   JoinRequestNotFoundError,
   NotAllowedToCreateTournamentError,
+  NotAllowedToListAllTournamentsError,
   NotAllowedToManageTournamentError,
   NotTournamentOrganizerError,
   OrganizerCannotBeSupervisorError,
@@ -39,6 +40,7 @@ function translate(error: TournamentApplicationError): [number, string] {
   if (
     error instanceof NotAllowedToManageTournamentError ||
     error instanceof NotAllowedToCreateTournamentError ||
+    error instanceof NotAllowedToListAllTournamentsError ||
     error instanceof NotTournamentOrganizerError
   ) {
     return [403, 'Forbidden'];

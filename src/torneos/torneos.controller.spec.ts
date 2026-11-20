@@ -32,15 +32,43 @@ function setup(joinResult: unknown = { outcome: 'joined' }) {
   const assign = { execute: vi.fn().mockResolvedValue(SUMMARY) };
   const remove = { execute: vi.fn().mockResolvedValue(undefined) };
   const listSup = { execute: vi.fn().mockResolvedValue([SUMMARY]) };
+  const listAll = {
+    execute: vi.fn().mockResolvedValue({
+      items: [{ tournament: TOURNAMENT, sportName: 'Fútbol', participantCount: 2 }],
+      total: 1, page: 1, limit: 12,
+    }),
+  };
   const controller = new TorneosController(
     join as never, list as never, resolve as never, generate as never, resolveLink as never,
     create as never, update as never, assign as never, remove as never, listSup as never,
+    listAll as never,
   );
   const request = { auth: { user: { id: USER }, roles: ['JUGADOR'] } } as unknown as AuthRequest;
-  return { controller, join, list, resolve, generate, resolveLink, create, update, assign, remove, listSup, request };
+  return { controller, listAll, join, list, resolve, generate, resolveLink, create, update, assign, remove, listSup, request };
 }
 
 describe('TorneosController', () => {
+  it('listar mapea la query, pasa el actor y responde { data, meta } sin token', async () => {
+    const { controller, listAll, request } = setup();
+    const result = await controller.listar(
+      { page: 1, limit: 12, busqueda: 'copa', deporteId: SPORT, tipo: 'privado', soloMisTorneos: true },
+      request,
+    );
+    expect(listAll.execute).toHaveBeenCalledWith(
+      { userId: USER, roles: ['JUGADOR'] },
+      { page: 1, limit: 12, search: 'copa', sportId: SPORT, visibility: 'privado', onlyMine: true, all: false },
+    );
+    expect(result.meta).toEqual({ page: 1, limit: 12, total: 1, totalPages: 1 });
+    expect(result.data[0]).toMatchObject({ deporteNombre: 'Fútbol', cantidadParticipantes: 2 });
+    expect(JSON.stringify(result)).not.toContain('secreto');
+  });
+
+  it('listar sin sesión pasa actor null', async () => {
+    const { controller, listAll } = setup();
+    await controller.listar({ page: 1, limit: 12 }, {} as AuthRequest);
+    expect(listAll.execute).toHaveBeenCalledWith(null, expect.objectContaining({ onlyMine: false, all: false }));
+  });
+
   it('crear delega con el actor, convierte la fecha y no expone el token', async () => {
     const { controller, create, request } = setup();
     const result = await controller.crear(
