@@ -8,9 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { TokenIssuer } from '../domain/auth/token-issuer.js';
 import { RoleRepository } from '../domain/auth/role.repository.js';
 import { UserRepository } from '../domain/auth/user.repository.js';
-import {
-  ACCESS_COOKIE,
-} from '../infrastructure/security/auth-cookie.writer.js';
+import { ACCESS_COOKIE } from '../infrastructure/security/auth-cookie.writer.js';
 import { type AuthRequest } from './auth-request.js';
 import { IS_OPTIONAL_AUTH_KEY } from './optional-auth.decorator.js';
 import { IS_PUBLIC_KEY } from './public.decorator.js';
@@ -31,9 +29,17 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<AuthRequest>();
-    const optional = this.reflector.getAllAndOverride<boolean>(IS_OPTIONAL_AUTH_KEY, targets);
+    const optional = this.reflector.getAllAndOverride<boolean>(
+      IS_OPTIONAL_AUTH_KEY,
+      targets,
+    );
     try {
-      request.auth = await this.authenticate(request);
+      const auth = await this.authenticate(request);
+      // En una ruta @OptionalAuth, un usuario que debe cambiar su contraseña se trata como
+      // anónimo: ve lo mismo que sin token (no un 403 que se esquiva quitando el token) y no
+      // obtiene nada que dependa de su sesión hasta cambiarla.
+      request.auth =
+        optional && auth.user.mustChangePassword ? undefined : auth;
     } catch (error) {
       // En una ruta con @OptionalAuth un token ausente, inválido o vencido equivale a anónimo.
       if (optional && error instanceof UnauthorizedException) {
@@ -45,7 +51,9 @@ export class JwtAuthGuard implements CanActivate {
     return true;
   }
 
-  private async authenticate(request: AuthRequest): Promise<NonNullable<AuthRequest['auth']>> {
+  private async authenticate(
+    request: AuthRequest,
+  ): Promise<NonNullable<AuthRequest['auth']>> {
     const token = readAccessToken(request);
 
     if (!token) {
@@ -61,7 +69,11 @@ export class JwtAuthGuard implements CanActivate {
 
     const user = await this.users.findById(payload.sub);
     const passwordUpdatedAt = user?.passwordUpdatedAt?.toISOString() ?? null;
-    if (!user || !user.active || payload.passwordUpdatedAt !== passwordUpdatedAt) {
+    if (
+      !user ||
+      !user.active ||
+      payload.passwordUpdatedAt !== passwordUpdatedAt
+    ) {
       throw new UnauthorizedException('Debes iniciar sesión');
     }
 

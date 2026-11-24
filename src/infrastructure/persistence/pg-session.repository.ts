@@ -40,6 +40,7 @@ export class PgSessionRepository extends SessionRepository {
     now: Date,
   ): Promise<Session | null> {
     const result = await this.db.query<SessionModel>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
       `UPDATE sesiones
        SET revocada_en = $2
        WHERE refresh_token_hash = $1

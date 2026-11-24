@@ -10,6 +10,7 @@ import {
   NotAllowedToCreateTournamentError,
   NotAllowedToListAllTournamentsError,
   NotAllowedToManageTournamentError,
+  NotAllowedToViewStandingsError,
   NotTournamentOrganizerError,
   OrganizerCannotBeSupervisorError,
   SupervisorNotFoundError,
@@ -25,14 +26,18 @@ export class TournamentErrorFilter implements ExceptionFilter<TournamentApplicat
   catch(error: TournamentApplicationError, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const [statusCode, name] = translate(error);
-    response.status(statusCode).json({ statusCode, message: error.message, error: name });
+    response
+      .status(statusCode)
+      .json({ statusCode, message: error.message, error: name });
   }
 }
 
 function translate(error: TournamentApplicationError): [number, string] {
   if (
-    error instanceof TournamentNotFoundError || error instanceof JoinRequestNotFoundError ||
-    error instanceof InvitationLinkNotFoundError || error instanceof SupervisorUserNotFoundError ||
+    error instanceof TournamentNotFoundError ||
+    error instanceof JoinRequestNotFoundError ||
+    error instanceof InvitationLinkNotFoundError ||
+    error instanceof SupervisorUserNotFoundError ||
     error instanceof SupervisorNotFoundError
   ) {
     return [404, 'Not Found'];
@@ -41,6 +46,7 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof NotAllowedToManageTournamentError ||
     error instanceof NotAllowedToCreateTournamentError ||
     error instanceof NotAllowedToListAllTournamentsError ||
+    error instanceof NotAllowedToViewStandingsError ||
     error instanceof NotTournamentOrganizerError
   ) {
     return [403, 'Forbidden'];

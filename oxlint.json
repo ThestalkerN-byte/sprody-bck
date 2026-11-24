@@ -1,9 +1,66 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/crates/oxc_linter/src/rules.rs",
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc"
+  ],
+  "jsPlugins": [
+    "./lint/sprody-plugin.mjs"
+  ],
   "rules": {
     "@typescript-eslint/no-explicit-any": "off",
-    "@typescript-eslint/no-floating-promises": "warn"
+    "@typescript-eslint/no-floating-promises": "warn",
+    "@typescript-eslint/no-non-null-assertion": "error",
+    "no-template-curly-in-string": "error",
+    "no-eval": "error",
+    "no-new-func": "error",
+    "sprody/no-sql-interpolation": "error",
+    "sprody/no-sensitive-in-presenter": "error",
+    "sprody/bounded-dto-fields": "error"
   },
+  "overrides": [
+    {
+      "files": [
+        "**/*.spec.ts",
+        "test/**"
+      ],
+      "rules": {
+        "@typescript-eslint/no-non-null-assertion": "off"
+      }
+    },
+    {
+      "files": [
+        "src/domain/**",
+        "src/application/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/infrastructure/**",
+                  "pg"
+                ],
+                "message": "El dominio/aplicación no accede a SQL directamente"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/*.spec.ts",
+        "test/**"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ],
   "env": {
     "node": true
   }

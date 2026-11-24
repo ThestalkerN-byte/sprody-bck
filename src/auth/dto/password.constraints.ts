@@ -5,6 +5,15 @@ import {
 } from 'class-validator';
 import { passwordPolicyError } from '../../domain/auth/password-policy.js';
 
+/**
+ * Largo máximo de una contraseña recibida. Sin tope, una contraseña de megabytes se envía
+ * completa a argon2 y consume CPU/memoria en un endpoint anónimo (DoS).
+ */
+export const MAX_PASSWORD_LENGTH = 128;
+/** Largo máximo del token de recuperación recibido. */
+export const MAX_RESET_TOKEN_LENGTH = 256;
+export const TOO_LONG_MESSAGE = 'Supera el largo máximo permitido';
+
 @ValidatorConstraint({ name: 'passwordPolicy', async: false })
 export class PasswordPolicyConstraint implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {

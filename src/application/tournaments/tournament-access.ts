@@ -9,14 +9,23 @@ export interface TournamentActor {
 }
 
 /** SADMIN, organizador del torneo o supervisor asignado a ese torneo. */
+export async function canManage(
+  actor: TournamentActor,
+  tournament: Tournament,
+  supervisors: TournamentSupervisorRepository,
+): Promise<boolean> {
+  if (actor.roles.includes('SADMIN')) return true;
+  if (tournament.organizerId === actor.userId) return true;
+  return supervisors.isSupervisorOf(tournament.id, actor.userId);
+}
+
+/** Igual que `canManage`, pero lanza NotAllowedToManageTournamentError. */
 export async function assertCanManage(
   actor: TournamentActor,
   tournament: Tournament,
   supervisors: TournamentSupervisorRepository,
 ): Promise<void> {
-  if (actor.roles.includes('SADMIN')) return;
-  if (tournament.organizerId === actor.userId) return;
-  if (await supervisors.isSupervisorOf(tournament.id, actor.userId)) return;
+  if (await canManage(actor, tournament, supervisors)) return;
   throw new NotAllowedToManageTournamentError();
 }
 

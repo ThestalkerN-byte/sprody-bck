@@ -3,7 +3,7 @@ import { ApiResponse, type ApiResponseSchemaHost } from '@nestjs/swagger';
 
 type SchemaObject = NonNullable<ApiResponseSchemaHost['schema']>;
 
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 429;
 
 const DESCRIPTIONS: Record<ErrorStatus, string> = {
   400: 'Datos inválidos',
@@ -11,6 +11,7 @@ const DESCRIPTIONS: Record<ErrorStatus, string> = {
   403: 'Sin permisos',
   404: 'No existe',
   409: 'Conflicto con el estado actual',
+  429: 'Demasiadas solicitudes; reintentá en un minuto',
 };
 
 const NAMES: Record<ErrorStatus, string> = {
@@ -19,6 +20,7 @@ const NAMES: Record<ErrorStatus, string> = {
   403: 'Forbidden',
   404: 'Not Found',
   409: 'Conflict',
+  429: 'Too Many Requests',
 };
 
 function schemaFor(status: ErrorStatus): SchemaObject {

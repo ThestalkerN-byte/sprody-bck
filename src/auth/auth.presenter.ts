@@ -19,6 +19,7 @@ export function toPublicUser(user: User, roles: string[]): PublicUser {
     id: user.id,
     nombre: user.name,
     apellido: user.lastName,
+// oxlint-disable-next-line sprody/no-sensitive-in-presenter -- es la sesión propia del usuario (login/me): ve su propio email
     email: user.email,
     fechaNacimiento: user.birthDate ? user.birthDate.toISOString().slice(0, 10) : null,
     paisId: user.countryId,

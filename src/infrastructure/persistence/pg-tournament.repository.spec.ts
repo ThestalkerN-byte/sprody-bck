@@ -16,6 +16,7 @@ const row = {
   formato: 'liga', visibilidad: 'privado', ciudad: null, complejo: null, fecha_limite_pronosticos: null,
   criterio_desempate: 'puntos_aciertos_fecha', puestos_con_premio: 0, token_invitacion: null,
   descripcion: 'Verano', created_at: AT, updated_at: AT, deporte_nombre: 'Fútbol', cantidad_participantes: '7',
+  es_miembro: false, total: '13',
 };
 
 describe('containsPattern', () => {
@@ -26,39 +27,67 @@ describe('containsPattern', () => {
 });
 
 describe('PgTournamentRepository.search', () => {
-  it('envía filtros parametrizados, escapa el texto y pagina', async () => {
+  it('una sola consulta parametrizada: escapa el texto, pagina y trae el total con count(*) OVER()', async () => {
     const { repo: r, db } = repo();
-    db.query.mockResolvedValueOnce({ rows: [{ total: '13' }] }).mockResolvedValueOnce({ rows: [row] });
+    db.query.mockResolvedValueOnce({ rows: [row] });
 
     const page = await r.search(
-      { text: '50%', sportId: S as never, visibility: 'privado', memberUserId: U as never },
+      { text: '50%', sportId: S as never, visibility: 'privado', memberUserId: U as never, viewerUserId: U as never },
       { page: 2, limit: 12 },
     );
 
-    const [countSql, countParams] = db.query.mock.calls[0];
-    expect(countSql).toContain('count(*)');
-    expect(countParams).toEqual([S, 'privado', '%50\\%%', U]);
-    const [sql, params] = db.query.mock.calls[1];
+    expect(db.query).toHaveBeenCalledTimes(1);
+    const [sql, params] = db.query.mock.calls[0];
+    expect(sql).toContain('count(*) OVER()');
     expect(sql).toContain("ESCAPE '\\'");
     expect(sql).toContain('ORDER BY t.created_at DESC, t.id DESC');
-    expect(sql).toContain('LIMIT $5 OFFSET $6');
-    expect(sql).not.toMatch(/t\.token_invitacion/);
-    expect(params).toEqual([S, 'privado', '%50\\%%', U, 12, 12]);
+    expect(sql).toContain('LIMIT $6 OFFSET $7');
+    expect(sql).not.toMatch(/token_invitacion/);
+    expect(params).toEqual([S, 'privado', '%50\\%%', U, U, 12, 12]);
     expect(page.total).toBe(13);
-    expect(page.items[0].sportName).toBe('Fútbol');
-    expect(page.items[0].participantCount).toBe(7);
-    expect(page.items[0].tournament.invitationToken).toBeNull();
-    expect(page.items[0].tournament.description).toBe('Verano');
+    expect(page.items[0]).toMatchObject({
+      id: T,
+      sportName: 'Fútbol',
+      participantCount: 7,
+      description: 'Verano',
+      viewerIsMember: false,
+    });
+    expect(page.items[0]).not.toHaveProperty('invitationToken');
   });
 
-  it('sin filtros manda null y con total 0 no consulta la página', async () => {
+  it('sin filtros manda null y con 0 resultados en la página 1 no repite la consulta', async () => {
     const { repo: r, db } = repo();
-    db.query.mockResolvedValueOnce({ rows: [{ total: '0' }] });
+    db.query.mockResolvedValueOnce({ rows: [] });
 
     const page = await r.search({}, { page: 1, limit: 12 });
 
     expect(db.query).toHaveBeenCalledTimes(1);
-    expect(db.query.mock.calls[0][1]).toEqual([null, null, null, null]);
+    expect(db.query.mock.calls[0][1]).toEqual([null, null, null, null, null, 12, 0]);
     expect(page).toEqual({ items: [], total: 0, page: 1, limit: 12 });
+  });
+
+  it('página fuera de rango: pide la primera fila solo para conocer el total', async () => {
+    const { repo: r, db } = repo();
+    db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [row] });
+
+    const page = await r.search({}, { page: 5, limit: 12 });
+
+    expect(db.query.mock.calls[1][1]).toEqual([null, null, null, null, null, 1, 0]);
+    expect(page).toEqual({ items: [], total: 13, page: 5, limit: 12 });
+  });
+});
+
+describe('PgTournamentRepository.findById / findByInvitationToken', () => {
+  it('usan consultas literales distintas con el valor como parámetro', async () => {
+    const { repo: r, db } = repo();
+    db.query.mockResolvedValue({ rows: [] });
+
+    await r.findById(T as never);
+    await r.findByInvitationToken('tok');
+
+    expect(db.query.mock.calls[0][0]).toContain('WHERE id = $1');
+    expect(db.query.mock.calls[0][1]).toEqual([T]);
+    expect(db.query.mock.calls[1][0]).toContain('WHERE token_invitacion = $1');
+    expect(db.query.mock.calls[1][1]).toEqual(['tok']);
   });
 });

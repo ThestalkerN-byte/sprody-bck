@@ -46,6 +46,9 @@ describe('TournamentErrorFilter', () => {
   ])('%s se traduce a %i', (error, expected) => {
     const { status, body } = run(error);
     expect(status).toBe(expected);
-    expect(body).toMatchObject({ statusCode: expected, message: error.message });
+    expect(body).toMatchObject({
+      statusCode: expected,
+      message: error.message,
+    });
   });
 });

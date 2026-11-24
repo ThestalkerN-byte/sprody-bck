@@ -44,6 +44,7 @@ export class PgUserRepository extends UserRepository {
 
   async findByEmail(email: string): Promise<User | null> {
     const result = await this.db.query<UserRow>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
       `SELECT ${USER_COLUMNS} FROM usuarios WHERE lower(email) = lower($1)`,
       [email],
     );
@@ -52,6 +53,7 @@ export class PgUserRepository extends UserRepository {
 
   async findById(id: UUID): Promise<User | null> {
     const result = await this.db.query<UserRow>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
       `SELECT ${USER_COLUMNS} FROM usuarios WHERE id = $1`,
       [id],
     );
@@ -62,6 +64,7 @@ export class PgUserRepository extends UserRepository {
     try {
       return await this.db.withTransaction(async (client) => {
         const result = await client.query<UserRow>(
+          // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
           `INSERT INTO usuarios (
              email, password_hash, nombre, apellido, fecha_nacimiento,
              pais_id, provincia_id, ciudad_id, activo, debe_cambiar_password,
@@ -130,6 +133,7 @@ export class PgUserRepository extends UserRepository {
     }
     const sets = present.map(([column], index) => `${column} = $${index + 2}`);
     const result = await this.db.query<UserRow>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- UPDATE con columnas de una lista fija del código (nunca del usuario); valores por $n
       `UPDATE usuarios SET ${sets.join(', ')} WHERE id = $1 RETURNING ${USER_COLUMNS}`,
       [id, ...present.map(([, value]) => value)],
     );

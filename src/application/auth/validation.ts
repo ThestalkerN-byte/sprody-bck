@@ -75,7 +75,7 @@ export function parsePastBirthDate(
   today: string,
 ): Date | null {
   const date = value ? parseBirthDate(value) : null;
-  if (value && (!date || formatDate(date)! >= today)) {
+  if (value && (!date || (formatDate(date) ?? '') >= today)) {
     errors.push({ field: 'fechaNacimiento', message: 'La fecha de nacimiento no es válida' });
     return null;
   }

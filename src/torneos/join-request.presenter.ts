@@ -10,7 +10,9 @@ export interface PublicJoinRequest {
   resueltaPor: string | null;
 }
 
-export function toPublicJoinRequest(request: TournamentJoinRequest): PublicJoinRequest {
+export function toPublicJoinRequest(
+  request: TournamentJoinRequest,
+): PublicJoinRequest {
   return {
     id: request.id,
     torneoId: request.tournamentId,

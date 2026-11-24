@@ -25,8 +25,12 @@ describe('TorneosModule', () => {
     expect(module.get(JoinTournament)).toBeInstanceOf(JoinTournament);
     expect(module.get(ListJoinRequests)).toBeInstanceOf(ListJoinRequests);
     expect(module.get(ResolveJoinRequest)).toBeInstanceOf(ResolveJoinRequest);
-    expect(module.get(GenerateInvitationLink)).toBeInstanceOf(GenerateInvitationLink);
-    expect(module.get(ResolveInvitationLink)).toBeInstanceOf(ResolveInvitationLink);
+    expect(module.get(GenerateInvitationLink)).toBeInstanceOf(
+      GenerateInvitationLink,
+    );
+    expect(module.get(ResolveInvitationLink)).toBeInstanceOf(
+      ResolveInvitationLink,
+    );
     expect(module.get(CreateTournament)).toBeInstanceOf(CreateTournament);
     expect(module.get(UpdateTournament)).toBeInstanceOf(UpdateTournament);
     expect(module.get(AssignSupervisor)).toBeInstanceOf(AssignSupervisor);

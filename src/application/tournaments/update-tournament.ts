@@ -37,8 +37,9 @@ export class UpdateTournament {
     if (changes.name !== undefined) changes.name = changes.name.trim();
 
     const errors = fieldErrors(changes, this.clock.now());
-    const sportChanged = changes.sportId !== undefined && changes.sportId !== tournament.sportId;
-    if (sportChanged && !(await this.catalog.isSportAvailable(changes.sportId!))) {
+    const newSportId = changes.sportId;
+    const sportChanged = newSportId !== undefined && newSportId !== tournament.sportId;
+    if (sportChanged && !(await this.catalog.isSportAvailable(newSportId))) {
       errors.push({ field: 'deporteId', message: 'El deporte no existe o no está disponible' });
     }
     throwIfErrors(errors);

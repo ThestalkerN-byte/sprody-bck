@@ -67,7 +67,7 @@ export function loadAuthConfig(): AuthConfig {
     resetTtlMs: RESET_TTL_MS,
     cookieSecure: process.env.COOKIE_SECURE === 'true',
     cookieSameSite,
-    frontendOrigin: process.env.FRONTEND_ORIGIN?.trim() || 'http://localhost:5173',
+    frontendOrigin: process.env.FRONTEND_ORIGIN?.trim() || 'http://localhost:3001',
   };
 }
 

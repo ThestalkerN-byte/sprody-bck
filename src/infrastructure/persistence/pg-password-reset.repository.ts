@@ -40,6 +40,7 @@ export class PgPasswordResetRepository extends PasswordResetRepository {
     now: Date,
   ): Promise<PasswordReset | null> {
     const result = await this.db.query<PasswordResetModel>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
       `SELECT ${RESET_COLUMNS}
        FROM recuperaciones_password
        WHERE token_hash = $1 AND usado_en IS NULL AND expira_en > $2`,
