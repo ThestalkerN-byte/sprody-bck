@@ -17,7 +17,8 @@
     "no-new-func": "error",
     "sprody/no-sql-interpolation": "error",
     "sprody/no-sensitive-in-presenter": "error",
-    "sprody/bounded-dto-fields": "error"
+    "sprody/bounded-dto-fields": "error",
+    "sprody/optional-auth-requires-throttle": "error"
   },
   "overrides": [
     {

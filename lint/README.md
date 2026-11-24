@@ -34,6 +34,11 @@ email), desactivala en la línea explicando quién lo ve y por qué.
 - DoS: sin tope, alguien pide `limit=1000000` o manda una contraseña de megabytes que argon2 procesa entera.
 - Booleanos mal parseados: con conversión implícita `"false"` se vuelve `true`.
 
+## `sprody/optional-auth-requires-throttle`
+**Qué marca:** un método con `@OptionalAuth()` que no tiene `@Throttle(...)`.
+
+**Qué previene:** que una ruta abierta a anónimos quede sin límite por IP. Sin ese límite, cualquiera puede repetir consultas caras, como el ranking en vivo, hasta saturar la base. Recordá que el límite por IP necesita `trust proxy` bien configurado si hay un proxy delante.
+
 ## Reglas de oxlint activadas
 
 | Regla | Qué previene |

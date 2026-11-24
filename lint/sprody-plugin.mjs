@@ -65,5 +65,18 @@ export default {
         };
       },
     },
+    // Ruta anónima (@OptionalAuth) sin @Throttle: endpoint público sin límite por IP.
+    'optional-auth-requires-throttle': {
+      create(ctx) {
+        return {
+          MethodDefinition(node) {
+            const ds = (node.decorators ?? []).map(decoName);
+            if (ds.includes('OptionalAuth') && !ds.includes('Throttle')) {
+              ctx.report({ node: node.key, message: 'Ruta @OptionalAuth sin @Throttle/@UseGuards(ThrottlerGuard).' });
+            }
+          },
+        };
+      },
+    },
   },
 };
