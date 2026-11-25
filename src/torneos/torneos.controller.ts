@@ -12,9 +12,8 @@ import {
   Query,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
@@ -151,7 +150,6 @@ export class TorneosController {
   @Get()
   @OptionalAuth()
   // Endpoint anónimo y con consultas pesadas: limita a LISTADO_POR_MINUTO pedidos por IP.
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Listar torneos',
@@ -444,7 +442,6 @@ export class TorneosController {
   @Get(':torneoId/posiciones')
   @OptionalAuth()
   // Ruta pública con agregación pesada: mismo límite por IP que el listado.
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Tabla de posiciones',

@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { ThrottlerModule } from '@nestjs/throttler';
 import { ListTournaments } from '../application/tournaments/list-tournaments.js';
 import { ListStandings } from '../application/tournaments/list-standings.js';
 import { StandingRepository } from '../domain/standing/standing.repository.js';
@@ -49,11 +48,9 @@ import { ListMyPredictions } from '../application/tournaments/list-my-prediction
 import { RecordMatchResult } from '../application/tournaments/record-match-result.js';
 
 @Module({
-  // El ThrottlerGuard no es global: se aplica con @UseGuards en las rutas públicas y en las escrituras de fixture/pronósticos.
   imports: [
     DatabaseModule,
     AuthModule,
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
   ],
   controllers: [TorneosController, PartidosController],
   providers: [

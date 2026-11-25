@@ -34,10 +34,17 @@ email), desactivala en la línea explicando quién lo ve y por qué.
 - DoS: sin tope, alguien pide `limit=1000000` o manda una contraseña de megabytes que argon2 procesa entera.
 - Booleanos mal parseados: con conversión implícita `"false"` se vuelve `true`.
 
-## `sprody/optional-auth-requires-throttle`
-**Qué marca:** un método con `@OptionalAuth()` que no tiene `@Throttle(...)`.
+## `sprody/route-requires-throttle`
+**Qué marca:** una ruta HTTP anónima sin `@Throttle(...)` ni `@SkipThrottle()`, en el método o en la clase. Anónima quiere decir con `@Public()` en el método o en la clase, o con `@OptionalAuth()`. Reemplaza a la regla anterior `optional-auth-requires-throttle`, que solo miraba `@OptionalAuth`.
 
-**Qué previene:** que una ruta abierta a anónimos quede sin límite por IP. Sin ese límite, cualquiera puede repetir consultas caras, como el ranking en vivo, hasta saturar la base. Recordá que el límite por IP necesita `trust proxy` bien configurado si hay un proxy delante.
+**Qué previene:** rutas abiertas a cualquiera sin un límite pensado para ellas. Login, registro y recuperación de contraseña sin límite permiten probar contraseñas por fuerza bruta o mandar emails en masa. Una consulta pesada sin límite permite saturar la base.
+
+**Por qué solo las rutas anónimas:** el `ThrottlerGuard` es global (`APP_GUARD` en `app.module.ts`, 120 pedidos por minuto por IP), así que toda ruta ya tiene un límite. Ese default está pensado para usuarios logueados. Una ruta anónima tiene que decidir su propio límite, o declarar con `@SkipThrottle()` que no lo necesita, como el health check. Exigir `@Throttle` en todas las rutas agregaría ruido sin sumar seguridad. Recordá configurar `TRUST_PROXY` si hay un proxy delante.
+
+## `sprody/no-local-throttler-guard`
+**Qué marca:** `@UseGuards(ThrottlerGuard)`.
+
+**Qué previene:** el guard ya es global. Repetirlo en una ruta hace que cada pedido cuente dos veces, y el límite real queda en la mitad del declarado.
 
 ## Reglas de oxlint activadas
 
