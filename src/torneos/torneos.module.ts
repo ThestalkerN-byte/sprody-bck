@@ -31,6 +31,12 @@ import { PgTournamentRepository } from '../infrastructure/persistence/pg-tournam
 import { PgTournamentSupervisorRepository } from '../infrastructure/persistence/pg-tournament-supervisor.repository.js';
 import { TorneosController } from './torneos.controller.js';
 import { PartidosController } from './partidos.controller.js';
+import { ParticipantesController } from './participantes.controller.js';
+import { ListParticipants } from '../application/tournaments/list-participants.js';
+import { LeaveTournament, RemoveParticipant } from '../application/tournaments/remove-participant.js';
+import { FinishTournament } from '../application/tournaments/finish-tournament.js';
+import { ParticipantListingRepository } from '../domain/tournament-participant/participant-listing.js';
+import { PgParticipantListingRepository } from '../infrastructure/persistence/pg-participant-listing.repository.js';
 import { FixtureRepository } from '../domain/match/fixture.repository.js';
 import { PgFixtureRepository } from '../infrastructure/persistence/pg-fixture.repository.js';
 import { AddTournamentTeam } from '../application/tournaments/add-tournament-team.js';
@@ -52,12 +58,39 @@ import { RecordMatchResult } from '../application/tournaments/record-match-resul
     DatabaseModule,
     AuthModule,
   ],
-  controllers: [TorneosController, PartidosController],
+  controllers: [TorneosController, PartidosController, ParticipantesController],
   providers: [
     { provide: Clock, useFactory: () => new SystemClock() },
     { provide: TournamentRepository, useClass: PgTournamentRepository },
     { provide: TournamentCatalog, useClass: PgTournamentCatalog },
     { provide: StandingRepository, useClass: PgStandingRepository },
+    { provide: ParticipantListingRepository, useClass: PgParticipantListingRepository },
+    {
+      provide: ListParticipants,
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+        l: ParticipantListingRepository,
+      ) => new ListParticipants(t, s, l),
+      inject: [TournamentRepository, TournamentSupervisorRepository, ParticipantListingRepository],
+    },
+    {
+      provide: RemoveParticipant,
+      useFactory: (t: TournamentRepository, p: TournamentParticipantRepository) =>
+        new RemoveParticipant(t, p),
+      inject: [TournamentRepository, TournamentParticipantRepository],
+    },
+    {
+      provide: LeaveTournament,
+      useFactory: (t: TournamentRepository, p: TournamentParticipantRepository) =>
+        new LeaveTournament(t, p),
+      inject: [TournamentRepository, TournamentParticipantRepository],
+    },
+    {
+      provide: FinishTournament,
+      useFactory: (t: TournamentRepository) => new FinishTournament(t),
+      inject: [TournamentRepository],
+    },
     { provide: FixtureRepository, useClass: PgFixtureRepository },
     { provide: PredictionRepository, useClass: PgPredictionRepository },
     { provide: MatchResultRepository, useClass: PgMatchResultRepository },

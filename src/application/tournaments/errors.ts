@@ -195,3 +195,41 @@ export class ResultNotAllowedError extends TournamentApplicationError {
 /** Mensaje de ResultNotAllowedError para un partido sin fecha con los pronósticos todavía abiertos. */
 export const UNDATED_RESULT_MESSAGE =
   'El partido no tiene fecha y los pronósticos siguen abiertos: cargá la fecha del partido o esperá la fecha límite del torneo';
+
+export class ParticipantNotFoundError extends TournamentApplicationError {
+  constructor() {
+    super('El usuario no participa de este torneo');
+  }
+}
+
+export class CannotRemoveOrganizerError extends TournamentApplicationError {
+  constructor(message = 'No se puede dar de baja al organizador del torneo') {
+    super(message);
+  }
+}
+
+/** Abandonar el torneo por cuenta propia solo se permite antes del primer partido jugado. */
+export class CannotLeaveStartedTournamentError extends TournamentApplicationError {
+  constructor() {
+    super('No podés abandonar el torneo: ya tiene partidos jugados');
+  }
+}
+
+/** Un torneo finalizado es definitivo: no admite altas, bajas, pronósticos, resultados ni cambios. */
+export class TournamentFinishedError extends TournamentApplicationError {
+  constructor() {
+    super('El torneo está finalizado y no admite cambios');
+  }
+}
+
+export class TournamentAlreadyFinishedError extends TournamentApplicationError {
+  constructor() {
+    super('El torneo ya estaba finalizado');
+  }
+}
+
+export class TournamentHasPendingMatchesError extends TournamentApplicationError {
+  constructor() {
+    super('No se puede finalizar el torneo: todavía tiene partidos pendientes');
+  }
+}

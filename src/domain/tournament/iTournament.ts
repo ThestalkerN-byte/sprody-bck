@@ -3,6 +3,8 @@ import { UUID } from "crypto";
 export type TournamentFormat = "liga" | "eliminacion" | "grupos";
 export type TournamentVisibility = "publico" | "privado";
 export type TieBreakCriterion = "puntos_aciertos_fecha";
+/** Ciclo de vida del torneo: "finalizado" es definitivo (no hay endpoint para reabrir). */
+export type TournamentStatus = "activo" | "finalizado";
 
 export interface ITournament {
     readonly id: UUID;
@@ -20,4 +22,5 @@ export interface ITournament {
     readonly prizePlaces: number;
     readonly invitationToken: string | null;
     readonly description: string | null;
+    readonly status: TournamentStatus;
 }

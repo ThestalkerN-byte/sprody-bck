@@ -11,7 +11,11 @@ import {
 } from '../../domain/tournament-join-request/tournament.repository.js';
 import {
   PRIZE_LOCKED_MESSAGE,
+  TournamentAlreadyFinishedError,
+  TournamentFinishedError,
+  TournamentHasPendingMatchesError,
   TournamentLockedError,
+  TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
 import { recalcPlaces } from './standings-writer.js';
 import { ConnectionManager } from '../database/connectionManager.js';
@@ -35,7 +39,7 @@ import {
 const SEARCH_SQL = `
   SELECT t.id, t.organizador_id, t.deporte_id, t.plantilla_id, t.nombre, t.descripcion,
          t.cantidad_rondas, t.formato, t.visibilidad, t.ciudad, t.complejo,
-         t.fecha_limite_pronosticos, t.criterio_desempate, t.puestos_con_premio,
+         t.fecha_limite_pronosticos, t.criterio_desempate, t.puestos_con_premio, t.estado,
          d.nombre AS deporte_nombre,
          (SELECT count(*) FROM torneo_participantes p WHERE p.torneo_id = t.id) AS cantidad_participantes,
          ($5::uuid IS NOT NULL AND (
@@ -59,14 +63,14 @@ const SEARCH_SQL = `
 const SELECT_BY_ID = `
   SELECT id, organizador_id, deporte_id, plantilla_id, nombre, cantidad_rondas,
          formato, visibilidad, ciudad, complejo, fecha_limite_pronosticos,
-         criterio_desempate, puestos_con_premio, token_invitacion, descripcion,
+         criterio_desempate, puestos_con_premio, token_invitacion, descripcion, estado,
          created_at, updated_at
   FROM torneos WHERE id = $1`;
 
 const SELECT_BY_INVITATION_TOKEN = `
   SELECT id, organizador_id, deporte_id, plantilla_id, nombre, cantidad_rondas,
          formato, visibilidad, ciudad, complejo, fecha_limite_pronosticos,
-         criterio_desempate, puestos_con_premio, token_invitacion, descripcion,
+         criterio_desempate, puestos_con_premio, token_invitacion, descripcion, estado,
          created_at, updated_at
   FROM torneos WHERE token_invitacion = $1`;
 
@@ -87,6 +91,7 @@ interface CardRow {
   fecha_limite_pronosticos: Date | null;
   criterio_desempate: TournamentCard['tieBreakCriterion'];
   puestos_con_premio: number;
+  estado: TournamentCard['status'];
   deporte_nombre: string;
   cantidad_participantes: number | string;
   es_miembro: boolean;
@@ -109,6 +114,7 @@ function toCard(row: CardRow): TournamentCard {
     predictionDeadline: row.fecha_limite_pronosticos,
     tieBreakCriterion: row.criterio_desempate,
     prizePlaces: Number(row.puestos_con_premio),
+    status: row.estado,
     sportName: row.deporte_nombre,
     participantCount: Number(row.cantidad_participantes),
     viewerIsMember: row.es_miembro === true,
@@ -180,10 +186,12 @@ export class PgTournamentRepository extends TournamentRepository {
     rounds: { from: number; to: number } | null,
   ): Promise<void> {
     await this.db.withTransaction(async (client) => {
-      const current = await client.query<{ puestos_con_premio: number }>(
-        'SELECT puestos_con_premio FROM torneos WHERE id = $1 FOR UPDATE',
+      const current = await client.query<{ puestos_con_premio: number; estado: string }>(
+        'SELECT puestos_con_premio, estado FROM torneos WHERE id = $1 FOR UPDATE',
         [t.id],
       );
+      // Un torneo finalizado es definitivo; se revalida bajo el lock.
+      if (current.rows[0]?.estado === 'finalizado') throw new TournamentFinishedError();
       const prizeChanged =
         current.rows[0] !== undefined &&
         Number(current.rows[0].puestos_con_premio) !== t.prizePlaces;
@@ -245,6 +253,28 @@ export class PgTournamentRepository extends TournamentRepository {
         );
       }
       if (prizeChanged) await recalcPlaces(client, t.id);
+    });
+  }
+
+  async finish(tournamentId: UUID): Promise<void> {
+    await this.db.withTransaction(async (client) => {
+      const current = await client.query<{ estado: string }>(
+        'SELECT estado FROM torneos WHERE id = $1 FOR NO KEY UPDATE',
+        [tournamentId],
+      );
+      const row = current.rows[0];
+      if (!row) throw new TournamentNotFoundError();
+      if (row.estado === 'finalizado') throw new TournamentAlreadyFinishedError();
+      const pending = await client.query(
+        `SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+         WHERE r.torneo_id = $1 AND p.estado = 'pendiente' LIMIT 1`,
+        [tournamentId],
+      );
+      if (pending.rows.length > 0) throw new TournamentHasPendingMatchesError();
+      await client.query(
+        `UPDATE torneos SET estado = 'finalizado', updated_at = now() WHERE id = $1`,
+        [tournamentId],
+      );
     });
   }
 

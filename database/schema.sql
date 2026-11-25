@@ -210,6 +210,7 @@ CREATE TABLE torneos (
   puestos_con_premio integer NOT NULL DEFAULT 0,
   token_invitacion varchar(128),
   descripcion varchar(500),
+  estado varchar(20) NOT NULL DEFAULT 'activo',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT torneos_organizador_id_fk FOREIGN KEY (organizador_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
@@ -222,7 +223,8 @@ CREATE TABLE torneos (
   CONSTRAINT torneos_criterio_desempate_ck CHECK (criterio_desempate IN ('puntos_aciertos_fecha')),
   CONSTRAINT torneos_puestos_con_premio_ck CHECK (puestos_con_premio >= 0),
   CONSTRAINT torneos_token_invitacion_uk UNIQUE (token_invitacion),
-  CONSTRAINT torneos_token_visibilidad_ck CHECK (visibilidad <> 'publico' OR token_invitacion IS NULL)
+  CONSTRAINT torneos_token_visibilidad_ck CHECK (visibilidad <> 'publico' OR token_invitacion IS NULL),
+  CONSTRAINT torneos_estado_ck CHECK (estado IN ('activo', 'finalizado'))
 );
 
 COMMENT ON TABLE torneos IS 'Torneo creado por un organizador. cantidad_rondas fija cuantas rondas se generan al darlo de alta.';
@@ -234,6 +236,7 @@ CREATE INDEX torneos_organizador_id_idx ON torneos (organizador_id);
 CREATE INDEX torneos_deporte_id_idx ON torneos (deporte_id);
 CREATE INDEX torneos_plantilla_id_idx ON torneos (plantilla_id);
 CREATE INDEX torneos_visibilidad_idx ON torneos (visibilidad);
+COMMENT ON COLUMN torneos.estado IS 'activo o finalizado. Finalizado es definitivo: la aplicacion rechaza altas, bajas, pronosticos, resultados y ediciones.';
 CREATE INDEX torneos_ciudad_idx ON torneos (ciudad);
 CREATE INDEX torneos_nombre_lower_idx ON torneos (lower(nombre));
 CREATE INDEX torneos_nombre_trgm_idx ON torneos USING gin (nombre gin_trgm_ops);
@@ -305,6 +308,8 @@ CREATE TABLE torneo_participantes (
 COMMENT ON TABLE torneo_participantes IS 'Usuarios que juegan un torneo, por alta directa o por link de invitacion.';
 
 CREATE INDEX torneo_participantes_usuario_id_idx ON torneo_participantes (usuario_id);
+-- Listado del backoffice: participantes de un torneo, del ingreso mas reciente al mas viejo.
+CREATE INDEX torneo_participantes_torneo_fecha_idx ON torneo_participantes (torneo_id, fecha_alta DESC, usuario_id);
 
 CREATE TABLE torneo_favoritos (
   torneo_id uuid NOT NULL,

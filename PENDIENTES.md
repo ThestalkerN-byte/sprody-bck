@@ -10,13 +10,15 @@
 
 ## Pendientes que quedan
 
-- **Baja de participantes** (petición 3): el trigger borra la fila de `posiciones` de quien sale, pero nadie recalcula los puestos de los demás. El endpoint de baja tiene que tomar `lockTournament` y llamar a `recalcPlaces` (`src/infrastructure/persistence/standings-writer.ts`) en la misma transacción. Lo que ya está resuelto:
-  - el ranking y `recalcPlaces` solo cuentan a los participantes actuales;
-  - al reingresar, `syncParticipantStanding` vuelve a puntuar sus pronósticos de partidos jugados, porque las correcciones hechas mientras no participaba no lo puntuaron.
+- **Auditoría de bajas** (D6 de participantes): no se guarda quién dio de baja a un participante ni cuándo. Si hace falta, agregar una tabla de historial.
 - **Borrar un torneo con partidos falla:** `torneo_equipos` -> `partidos` es `ON DELETE RESTRICT` y el `CASCADE` desde `torneos` no garantiza el orden. Hoy no hay endpoint de borrado; si se agrega, hay que borrar primero los partidos.
 - **Quitar el rol JUGADOR a un participante con pronósticos** bloquea la carga de resultados de sus partidos: el trigger de `pronosticos` rechaza actualizar sus puntos y toda la carga se revierte. Hay que decidir si el trigger valida solo en `INSERT`, o si se impide quitar el rol mientras participe.
 - **Ver los pronósticos de otros después del cierre** (opcional en el spec): no se implementó. Hoy ningún endpoint devuelve pronósticos ajenos.
 
-## Decisión pendiente: email en `supervisor.presenter.ts`
+## Resuelto el 2026-11-25: participantes, bajas y cierre del torneo
 
-Ver `TODO(decision)` en `src/torneos/supervisor.presenter.ts`.
+- `GET /torneos/:torneoId/participantes` (solo gestores, con email), `DELETE .../participantes/:usuarioId` (organizador o SADMIN), `DELETE .../participantes/me` (abandono antes del primer partido jugado) y `PATCH /torneos/:torneoId/finalizar`.
+- La baja toma `lockTournament` y llama a `recalcPlaces` en la misma transacción: puestos y premios de los demás quedan al día.
+- **Email en `supervisor.presenter.ts`:** decidido. Se devuelve, igual que en el listado de participantes, porque solo lo usan endpoints de gestores.
+- **Para bases existentes:** correr `database/migrations/2026-11-25-participantes.sql` (columna `torneos.estado` e índice del listado).
+- **Referencia:** `openspec/changes/participantes-torneo/`.

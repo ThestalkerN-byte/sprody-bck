@@ -3,7 +3,7 @@ import { FixtureRepository } from '../../domain/match/fixture.repository.js';
 import { TournamentRepository } from '../../domain/tournament-join-request/tournament.repository.js';
 import { TournamentSupervisorRepository } from '../../domain/tournament-join-request/tournament-supervisor.repository.js';
 import { throwIfErrors } from '../auth/validation.js';
-import { TournamentNotFoundError } from './errors.js';
+import { TournamentFinishedError, TournamentNotFoundError } from './errors.js';
 import { withPredictionClose, type ScheduledMatch } from './match-views.js';
 import { assertCanManage, type TournamentActor } from './tournament-access.js';
 
@@ -33,6 +33,7 @@ export class UpdateMatch {
   ): Promise<ScheduledMatch> {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
+    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
     if (
       input.homeTeamId === undefined &&

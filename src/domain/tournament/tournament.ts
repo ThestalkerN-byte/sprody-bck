@@ -3,6 +3,7 @@ import {
     ITournament,
     type TieBreakCriterion,
     type TournamentFormat,
+    type TournamentStatus,
     type TournamentVisibility,
 } from "./iTournament.js";
 
@@ -23,7 +24,12 @@ export class Tournament implements ITournament {
         public readonly prizePlaces: number,
         public readonly invitationToken: string | null,
         public readonly description: string | null = null,
+        public readonly status: TournamentStatus = "activo",
     ) {}
+
+    get isFinished(): boolean {
+        return this.status === "finalizado";
+    }
 
     /** Devuelve una instancia nueva con los campos indicados cambiados. */
     with(changes: Partial<Omit<ITournament, "id">>): Tournament {
@@ -44,6 +50,7 @@ export class Tournament implements ITournament {
             next.prizePlaces,
             next.invitationToken,
             next.description,
+            next.status,
         );
     }
 }

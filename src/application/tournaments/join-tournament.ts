@@ -8,6 +8,7 @@ import { TournamentParticipant } from '../../domain/tournament-participant/tourn
 import {
   AlreadyParticipantError,
   JoinRequestAlreadyPendingError,
+  TournamentFinishedError,
   TournamentNotFoundError,
 } from './errors.js';
 
@@ -27,6 +28,7 @@ export class JoinTournament {
     const { userId, tournamentId } = command;
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
+    if (tournament.isFinished) throw new TournamentFinishedError();
     if (await this.participants.exists(tournamentId, userId)) {
       throw new AlreadyParticipantError();
     }

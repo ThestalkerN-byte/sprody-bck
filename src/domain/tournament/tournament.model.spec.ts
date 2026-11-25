@@ -23,6 +23,7 @@ const row: TournamentModel = {
     puestos_con_premio: 0,
     token_invitacion: null,
     descripcion: "Torneo de verano",
+    estado: "activo",
     created_at: createdAt,
     updated_at: updatedAt,
 };

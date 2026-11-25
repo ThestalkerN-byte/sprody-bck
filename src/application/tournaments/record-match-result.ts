@@ -10,7 +10,7 @@ import { TournamentSupervisorRepository } from '../../domain/tournament-join-req
 import {
   MatchNotFoundError,
   ResultNotAllowedError,
-  TournamentNotFoundError,
+  TournamentFinishedError, TournamentNotFoundError,
   UNDATED_RESULT_MESSAGE,
 } from './errors.js';
 import { withPredictionClose, type ScheduledMatch } from './match-views.js';
@@ -58,6 +58,7 @@ export class RecordMatchResult {
   ): Promise<RecordedResult> {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
+    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
     const summary = await this.results.record(
       { tournamentId: tournament.id, matchId, score, recordedBy: actor.userId },

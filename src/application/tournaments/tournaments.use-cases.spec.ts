@@ -95,6 +95,10 @@ class MemTournaments extends TournamentRepository {
   async usage() {
     return this.usageValue;
   }
+  async finish(tournamentId: UUID) {
+    const t = this.items.get(tournamentId);
+    if (t) this.items.set(tournamentId, t.with({ status: 'finalizado' }));
+  }
 }
 
 class FakeCatalog extends TournamentCatalog {
@@ -126,6 +130,11 @@ class MemParticipants extends TournamentParticipantRepository {
   }
   async add(p: TournamentParticipant) {
     this.items.push(p);
+  }
+  async remove(t: UUID, u: UUID) {
+    const before = this.items.length;
+    this.items = this.items.filter((p) => !(p.tournamentId === t && p.userId === u));
+    return this.items.length < before;
   }
 }
 
@@ -818,6 +827,7 @@ describe('ListTournaments', () => {
       predictionDeadline: null,
       tieBreakCriterion: 'puntos_aciertos_fecha',
       prizePlaces: 0,
+      status: 'activo',
       sportName: 'Fútbol',
       participantCount: 4,
       viewerIsMember: false,

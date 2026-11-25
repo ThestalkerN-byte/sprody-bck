@@ -7,7 +7,7 @@ import {
 import { TournamentRepository } from '../../domain/tournament-join-request/tournament.repository.js';
 import { TournamentParticipantRepository } from '../../domain/tournament-join-request/tournament-participant.repository.js';
 import { throwIfErrors } from '../auth/validation.js';
-import { NotTournamentParticipantError, TournamentNotFoundError } from './errors.js';
+import { NotTournamentParticipantError, TournamentFinishedError, TournamentNotFoundError } from './errors.js';
 import { predictionWindowGuard } from './prediction-guards.js';
 import { type TournamentActor } from './tournament-access.js';
 
@@ -41,6 +41,7 @@ export class UpsertPredictionsBulk {
     }
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
+    if (tournament.isFinished) throw new TournamentFinishedError();
     if (!(await this.participants.exists(tournament.id, actor.userId))) {
       throw new NotTournamentParticipantError();
     }
