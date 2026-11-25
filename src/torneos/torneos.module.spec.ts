@@ -13,6 +13,12 @@ import { ListSupervisors } from '../application/tournaments/list-supervisors.js'
 import { ConnectionManager } from '../infrastructure/database/connectionManager.js';
 import { TorneosController } from './torneos.controller.js';
 import { TorneosModule } from './torneos.module.js';
+import { PartidosController } from './partidos.controller.js';
+import { AddTournamentTeam } from '../application/tournaments/add-tournament-team.js';
+import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
+import { CreateMatch } from '../application/tournaments/create-match.js';
+import { UpdateMatch } from '../application/tournaments/update-match.js';
+import { ListMatches } from '../application/tournaments/list-matches.js';
 
 describe('TorneosModule', () => {
   it('resuelve la inyección de dependencias del controller y los casos de uso', async () => {
@@ -36,5 +42,11 @@ describe('TorneosModule', () => {
     expect(module.get(AssignSupervisor)).toBeInstanceOf(AssignSupervisor);
     expect(module.get(RemoveSupervisor)).toBeInstanceOf(RemoveSupervisor);
     expect(module.get(ListSupervisors)).toBeInstanceOf(ListSupervisors);
+    expect(module.get(PartidosController)).toBeInstanceOf(PartidosController);
+    expect(module.get(AddTournamentTeam)).toBeInstanceOf(AddTournamentTeam);
+    expect(module.get(ListTournamentTeams)).toBeInstanceOf(ListTournamentTeams);
+    expect(module.get(CreateMatch)).toBeInstanceOf(CreateMatch);
+    expect(module.get(UpdateMatch)).toBeInstanceOf(UpdateMatch);
+    expect(module.get(ListMatches)).toBeInstanceOf(ListMatches);
   });
 });

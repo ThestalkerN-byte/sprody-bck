@@ -107,3 +107,53 @@ export class NotAllowedToViewStandingsError extends TournamentApplicationError {
     super('No tenés acceso a las posiciones de este torneo');
   }
 }
+
+/** No poder ver datos de un torneo privado (equipos, fixture). */
+export class NotAllowedToViewTournamentError extends TournamentApplicationError {
+  constructor() {
+    super('No tenés acceso a los datos de este torneo');
+  }
+}
+
+export class TeamNotFoundError extends TournamentApplicationError {
+  constructor() {
+    super('El equipo no pertenece a este torneo');
+  }
+}
+
+export class RoundNotFoundError extends TournamentApplicationError {
+  constructor() {
+    super('La fecha no existe en este torneo');
+  }
+}
+
+/** Detalle por partido en operaciones masivas (todo o nada). */
+export interface MatchIssue {
+  partidoId: string;
+  motivo: 'no_existe' | 'cerrado';
+}
+
+/** Partido inexistente o de otro torneo: indistinguibles a propósito (contra IDOR). */
+export class MatchNotFoundError extends TournamentApplicationError {
+  constructor(readonly details?: MatchIssue[]) {
+    super('El partido no existe en este torneo');
+  }
+}
+
+export class DuplicateTeamError extends TournamentApplicationError {
+  constructor() {
+    super('Ese nombre de equipo ya está en el torneo');
+  }
+}
+
+export class TeamAlreadyPlaysInRoundError extends TournamentApplicationError {
+  constructor() {
+    super('Un equipo no puede jugar más de un partido en la misma fecha');
+  }
+}
+
+export class MatchNotEditableError extends TournamentApplicationError {
+  constructor(message: string) {
+    super(message);
+  }
+}
