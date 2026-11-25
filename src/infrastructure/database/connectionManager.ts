@@ -75,6 +75,7 @@ export class ConnectionManager implements OnModuleInit, OnModuleDestroy {
         max: config.poolMax,
         connectionTimeoutMillis: 5000,
         idleTimeoutMillis: 30000,
+        statement_timeout: config.statementTimeoutMs,
         options: '-c search_path=public',
       });
 

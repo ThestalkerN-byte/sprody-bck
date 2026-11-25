@@ -13,6 +13,8 @@ import {
 import {
   PasswordPolicyConstraint,
   PasswordsMatchConstraint,
+  MAX_PASSWORD_LENGTH,
+  TOO_LONG_MESSAGE,
 } from './password.constraints.js';
 
 export function trimString({ value }: { value: unknown }): unknown {
@@ -92,6 +94,7 @@ export class RegisterDto {
   /** Contraseña. Mínimo 8 caracteres, con al menos una letra y un número. */
   @ApiProperty({ example: 'Clave1234' })
   @IsString()
+  @MaxLength(MAX_PASSWORD_LENGTH, { message: TOO_LONG_MESSAGE })
   @IsNotEmpty({ message: 'Es obligatorio' })
   @Validate(PasswordPolicyConstraint)
   contrasena!: string;
@@ -99,6 +102,7 @@ export class RegisterDto {
   /** Repetición de la contraseña; debe coincidir con `contrasena`. */
   @ApiProperty({ example: 'Clave1234' })
   @IsString()
+  @MaxLength(MAX_PASSWORD_LENGTH, { message: TOO_LONG_MESSAGE })
   @IsNotEmpty({ message: 'Es obligatorio' })
   @Validate(PasswordsMatchConstraint, ['contrasena'])
   confirmarContrasena!: string;

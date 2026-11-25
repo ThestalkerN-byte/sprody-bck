@@ -17,6 +17,7 @@ describe('loadDatabaseConfig', () => {
       user: 'postgres',
       password: 'secret',
       poolMax: 5,
+      statementTimeoutMs: 5000,
     });
   });
 
@@ -46,5 +47,15 @@ describe('loadDatabaseConfig', () => {
     expect(() => loadDatabaseConfig({ ...validEnv, DB_POOL_MAX: '0' })).toThrow(
       'DB_POOL_MAX debe ser un entero mayor a 0',
     );
+  });
+
+  it('lee DB_STATEMENT_TIMEOUT_MS y rechaza valores inválidos', () => {
+    expect(
+      loadDatabaseConfig({ ...validEnv, DB_STATEMENT_TIMEOUT_MS: '2000' })
+        .statementTimeoutMs,
+    ).toBe(2000);
+    expect(() =>
+      loadDatabaseConfig({ ...validEnv, DB_STATEMENT_TIMEOUT_MS: '0' }),
+    ).toThrow('DB_STATEMENT_TIMEOUT_MS');
   });
 });

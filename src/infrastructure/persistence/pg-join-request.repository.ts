@@ -24,6 +24,7 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
     const row = toTournamentJoinRequestModel(request);
     try {
       const result = await this.db.query<TournamentJoinRequestModel>(
+        // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
         `INSERT INTO torneo_solicitudes (id, torneo_id, usuario_id, estado, solicitada_en)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING ${COLUMNS}`,
@@ -40,6 +41,7 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
 
   async findById(id: UUID): Promise<TournamentJoinRequest | null> {
     const result = await this.db.query<TournamentJoinRequestModel>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
       `SELECT ${COLUMNS} FROM torneo_solicitudes WHERE id = $1`,
       [id],
     );
@@ -51,6 +53,7 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
     userId: UUID,
   ): Promise<TournamentJoinRequest | null> {
     const result = await this.db.query<TournamentJoinRequestModel>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
       `SELECT ${COLUMNS} FROM torneo_solicitudes
        WHERE torneo_id = $1 AND usuario_id = $2 AND estado = 'pendiente'`,
       [tournamentId, userId],
@@ -63,6 +66,7 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
     status?: JoinRequestStatus,
   ): Promise<TournamentJoinRequest[]> {
     const result = await this.db.query<TournamentJoinRequestModel>(
+      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
       `SELECT ${COLUMNS} FROM torneo_solicitudes
        WHERE torneo_id = $1 AND ($2::text IS NULL OR estado = $2)
        ORDER BY solicitada_en ASC`,
@@ -79,6 +83,7 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
   ): Promise<TournamentJoinRequest | null> {
     return this.db.withTransaction(async (client) => {
       const result = await client.query<TournamentJoinRequestModel>(
+        // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
         `UPDATE torneo_solicitudes
          SET estado = $2, resuelta_en = $3, resuelta_por = $4
          WHERE id = $1 AND estado = 'pendiente'

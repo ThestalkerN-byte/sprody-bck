@@ -78,9 +78,10 @@ class MemTournaments extends TournamentRepository {
     ));
   }
   searchCalls: Array<{ criteria: TournamentSearchCriteria; page: PageRequest }> = [];
+  searchResult: TournamentCard[] = [];
   async search(criteria: TournamentSearchCriteria, page: PageRequest): Promise<Page<TournamentCard>> {
     this.searchCalls.push({ criteria, page });
-    return { items: [], total: 0, page: page.page, limit: page.limit };
+    return { items: this.searchResult, total: this.searchResult.length, page: page.page, limit: page.limit };
   }
   usageValue = { participants: false, teams: false, matches: false };
   roundChanges: Array<{ from: number; to: number } | null> = [];
@@ -785,5 +786,61 @@ describe('ListTournaments', () => {
     await listTournaments.execute(null, { ...base, search: '  copa ' });
     expect(repo.searchCalls[0].criteria.text).toBeUndefined();
     expect(repo.searchCalls[1].criteria.text).toBe('copa');
+  });
+
+  describe('tarjetas completas o reducidas', () => {
+    const card = (overrides: Partial<TournamentCard>): TournamentCard => ({
+      id: id(),
+      organizerId: id(),
+      sportId: id(),
+      templateId: null,
+      name: 'Copa',
+      description: 'Grupo de la oficina',
+      roundCount: 3,
+      format: 'liga',
+      visibility: 'privado',
+      city: 'Rosario',
+      venue: 'Club',
+      predictionDeadline: null,
+      tieBreakCriterion: 'puntos_aciertos_fecha',
+      prizePlaces: 0,
+      sportName: 'Fútbol',
+      participantCount: 4,
+      viewerIsMember: false,
+      ...overrides,
+    });
+
+    it('pasa el usuario que mira para calcular la pertenencia', async () => {
+      await listTournaments.execute(jugador, base);
+      expect(repo.searchCalls[0].criteria.viewerUserId).toBe(jugador.userId);
+    });
+
+    it('Explorar: un privado de un no miembro sale reducido (sin organizador ni descripción)', async () => {
+      repo.searchResult = [card({})];
+      const page = await listTournaments.execute(null, base);
+      expect(page.items[0].kind).toBe('restricted');
+      expect(page.items[0].card).toEqual({
+        id: repo.searchResult[0].id,
+        name: 'Copa',
+        sportId: repo.searchResult[0].sportId,
+        sportName: 'Fútbol',
+        visibility: 'privado',
+        participantCount: 4,
+      });
+    });
+
+    it('Explorar: público y privado del que es miembro salen completos', async () => {
+      repo.searchResult = [card({ visibility: 'publico' }), card({ viewerIsMember: true })];
+      const page = await listTournaments.execute(jugador, base);
+      expect(page.items.map((i) => i.kind)).toEqual(['full', 'full']);
+    });
+
+    it('todos=true (SADMIN) devuelve completo el privado que Explorar reduce', async () => {
+      repo.searchResult = [card({})];
+      const explorar = await listTournaments.execute(null, base);
+      const todos = await listTournaments.execute(sadmin, { ...base, all: true });
+      expect(explorar.items[0].kind).toBe('restricted');
+      expect(todos.items[0]).toEqual({ kind: 'full', card: repo.searchResult[0] });
+    });
   });
 });

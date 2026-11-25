@@ -2,7 +2,10 @@ import { ApiProperty } from '@nestjs/swagger';
 
 /** Usuario tal como lo devuelve la API (ver auth.presenter.ts). */
 export class PublicUserResponseDto {
-  @ApiProperty({ example: 'b64acdab-6124-4f2f-a983-07cda9ce334b', format: 'uuid' })
+  @ApiProperty({
+    example: 'b64acdab-6124-4f2f-a983-07cda9ce334b',
+    format: 'uuid',
+  })
   id!: string;
 
   @ApiProperty({ example: 'German' })
@@ -14,7 +17,12 @@ export class PublicUserResponseDto {
   @ApiProperty({ example: 'german@example.com' })
   email!: string;
 
-  @ApiProperty({ example: '1995-05-05', nullable: true, type: String, description: 'Formato YYYY-MM-DD' })
+  @ApiProperty({
+    example: '1995-05-05',
+    nullable: true,
+    type: String,
+    description: 'Formato YYYY-MM-DD',
+  })
   fechaNacimiento!: string | null;
 
   @ApiProperty({ example: 11, nullable: true, type: Number })
@@ -29,13 +37,20 @@ export class PublicUserResponseDto {
   @ApiProperty({ example: ['JUGADOR'], isArray: true, type: String })
   roles!: string[];
 
-  @ApiProperty({ example: false, description: 'Si es true, solo puede usar /auth/me, /auth/change-password y /auth/logout hasta cambiar la contraseña' })
+  @ApiProperty({
+    example: false,
+    description:
+      'Si es true, solo puede usar /auth/me, /auth/change-password y /auth/logout hasta cambiar la contraseña',
+  })
   mustChangePassword!: boolean;
 }
 
 /** Respuesta de login, registro, refresh y cambio de contraseña. */
 export class AuthResponseDto {
-  @ApiProperty({ description: 'JWT de acceso: pegalo en Authorize (Bearer) para probar rutas protegidas' })
+  @ApiProperty({
+    description:
+      'JWT de acceso: pegalo en Authorize (Bearer) para probar rutas protegidas',
+  })
   accessToken!: string;
 
   @ApiProperty({ type: PublicUserResponseDto })
