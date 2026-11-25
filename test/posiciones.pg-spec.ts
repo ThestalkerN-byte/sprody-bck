@@ -1,10 +1,12 @@
 import { randomUUID, type UUID } from 'crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PgMatchResultRepository } from '../src/infrastructure/persistence/pg-match-result.repository.js';
 import { PgStandingRepository } from '../src/infrastructure/persistence/pg-standing.repository.js';
 
 /**
- * Integración del ranking de posiciones contra Postgres real.
+ * Integración del ranking de posiciones contra Postgres real: los resultados se cargan con
+ * PgMatchResultRepository (que escribe `posiciones`) y PgStandingRepository lee de ahí.
  * Requiere TEST_DATABASE_URL apuntando a una base con database/schema.sql cargado.
  * Todo corre dentro de una transacción que se revierte al final: no deja datos.
  * Ejecutar: TEST_DATABASE_URL=postgres://... npm run test:pg
@@ -13,9 +15,13 @@ const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)('PgStandingRepository contra Postgres', () => {
   const client = new pg.Client({ connectionString: url });
-  const repo = new PgStandingRepository({
+  // Misma transacción externa para todo: withTransaction corre la operación sobre este cliente.
+  const db = {
     query: (sql: string, params?: unknown[]) => client.query(sql, params),
-  } as never);
+    withTransaction: <T>(op: (c: pg.Client) => Promise<T>) => op(client),
+  } as never;
+  const repo = new PgStandingRepository(db);
+  const results = new PgMatchResultRepository(db);
 
   const T = randomUUID() as UUID;
   const O = randomUUID() as UUID;
@@ -95,18 +101,18 @@ describe.skipIf(!url)('PgStandingRepository contra Postgres', () => {
       ).rows[0].id;
     const rT = await ronda(T);
     const rO = await ronda(O);
-    const partido = async (r: UUID, l: UUID, v: UUID, ml: number | null, mv: number | null) =>
+    // Se crean pendientes; los resultados se cargan al final con el repositorio real.
+    const partido = async (r: UUID, l: UUID, v: UUID) =>
       (
         await client.query<{ id: UUID }>(
-          `INSERT INTO partidos (ronda_id, torneo_equipo_local_id, torneo_equipo_visitante_id,
-                                 marcador_local, marcador_visitante, estado)
-           VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-          [r, l, v, ml, mv, ml === null ? 'pendiente' : 'jugado'],
+          `INSERT INTO partidos (ronda_id, torneo_equipo_local_id, torneo_equipo_visitante_id)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [r, l, v],
         )
       ).rows[0].id;
-    const jugadoT = await partido(rT, t1, t2, 2, 1);
-    const pendienteT = await partido(rT, t3, t4, null, null);
-    const jugadoO = await partido(rO, o1, o2, 1, 0);
+    const jugadoT = await partido(rT, t1, t2);
+    const pendienteT = await partido(rT, t3, t4);
+    const jugadoO = await partido(rO, o1, o2);
 
     for (const key of Object.keys(players)) {
       await client.query(`INSERT INTO torneo_participantes (torneo_id, usuario_id) VALUES ($1, $2)`, [
@@ -134,6 +140,10 @@ describe.skipIf(!url)('PgStandingRepository contra Postgres', () => {
     await pron(jugadoT, players.p3, 3, 0); // acierta ganador: 1
     await pron(jugadoT, players.p4, 0, 2); // erra: 0
     // p5 no pronostica: 0 puntos y sin fecha (último)
+
+    const allow = () => undefined;
+    await results.record({ tournamentId: T, matchId: jugadoT, score: { home: 2, away: 1 }, recordedBy: admin }, allow);
+    await results.record({ tournamentId: O, matchId: jugadoO, score: { home: 1, away: 0 }, recordedBy: admin }, allow);
   });
 
   afterAll(async () => {
@@ -152,7 +162,7 @@ describe.skipIf(!url)('PgStandingRepository contra Postgres', () => {
     expect(byUser.get(players.p5)?.position).toBe(5);
   });
 
-  it('un acierto exacto en partido jugado da puntos > 0 (sin depender de puntos_obtenidos)', async () => {
+  it('un acierto exacto en partido jugado da puntos > 0', async () => {
     const page = await repo.rank(T, {}, { page: 1, limit: 20 });
     const p1 = page.items.find((i) => i.user.id === players.p1);
     const p3 = page.items.find((i) => i.user.id === players.p3);
@@ -180,7 +190,7 @@ describe.skipIf(!url)('PgStandingRepository contra Postgres', () => {
     expect(page.items[0]).toMatchObject({ position: 3, user: { id: players.p3 } });
   });
 
-  it('página fuera de rango sin búsqueda: total con el count de participantes', async () => {
+  it('página fuera de rango sin búsqueda: total con el count de filas de posiciones', async () => {
     const page = await repo.rank(T, {}, { page: 9, limit: 20 });
     expect(page.items).toEqual([]);
     expect(page.total).toBe(5);

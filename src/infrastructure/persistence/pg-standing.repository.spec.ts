@@ -40,15 +40,16 @@ describe('PgStandingRepository.rank', () => {
     });
   });
 
-  it('calcula el RANK antes de filtrar: la búsqueda va en la consulta externa', async () => {
+  it('lee el puesto guardado en posiciones: la búsqueda filtra sin recalcular la posición', async () => {
     const { repo: r, db } = repo();
     db.query.mockResolvedValue({ rows: [] });
     await r.rank(T as never, {}, { page: 1, limit: 20 });
     const sql: string = db.query.mock.calls[0][0];
-    expect(sql.indexOf('RANK() OVER')).toBeLessThan(sql.indexOf('ILIKE $2'));
-    expect(sql).toContain('primer_pronostico ASC NULLS LAST');
-    expect(sql).toContain("pa.estado = 'jugado'");
-    expect(sql).toContain('r.torneo_id = $1');
+    expect(sql).toContain('FROM posiciones po');
+    expect(sql).toContain('po.puesto AS posicion');
+    expect(sql).toContain('po.torneo_id = $1');
+    expect(sql).toContain('ORDER BY po.puesto');
+    expect(sql).not.toContain('RANK()');
   });
 
   it('nunca selecciona el email', async () => {
@@ -56,7 +57,7 @@ describe('PgStandingRepository.rank', () => {
     db.query.mockResolvedValue({ rows: [] });
     await r.rank(T as never, {}, { page: 1, limit: 20 });
     const sql: string = db.query.mock.calls[0][0];
-    const select = sql.slice(sql.lastIndexOf('SELECT rk.posicion'), sql.indexOf('FROM ranking rk'));
+    const select = sql.slice(sql.indexOf('SELECT'), sql.indexOf('FROM posiciones po'));
     expect(select).not.toMatch(/email/);
   });
 
@@ -67,15 +68,13 @@ describe('PgStandingRepository.rank', () => {
     expect(db.query.mock.calls[0][1][2]).toBe('ana@x.com');
   });
 
-  it('calcula los puntos en vivo con las reglas del torneo, sin puntos_obtenidos', async () => {
+  it('no agrega pronósticos en la lectura (el costo queda en la carga de resultados)', async () => {
     const { repo: r, db } = repo();
     db.query.mockResolvedValue({ rows: [] });
     await r.rank(T as never, {}, { page: 1, limit: 20 });
     const [sql] = db.query.mock.calls[0];
-    expect(sql).toContain('FROM torneo_reglas_puntuacion');
-    expect(sql).toContain("codigo = 'resultado_exacto'");
-    expect(sql).toContain("codigo = 'acierto_ganador'");
-    expect(sql).not.toContain('puntos_obtenidos');
+    expect(sql).not.toContain('pronosticos ');
+    expect(sql).not.toContain('torneo_reglas_puntuacion');
   });
 
   it('página fuera de rango sin búsqueda: total con un count barato de participantes', async () => {
@@ -83,7 +82,7 @@ describe('PgStandingRepository.rank', () => {
     db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: '45' }] });
     const page = await r.rank(T as never, {}, { page: 9, limit: 20 });
     const [sql, params] = db.query.mock.calls[1];
-    expect(sql).toContain('FROM torneo_participantes WHERE torneo_id = $1');
+    expect(sql).toContain('FROM posiciones WHERE torneo_id = $1');
     expect(sql).not.toContain('pronosticos');
     expect(params).toEqual([T]);
     expect(page.items).toEqual([]);
