@@ -4,7 +4,7 @@ import { TournamentCatalog } from '../../domain/tournament-join-request/tourname
 import { TournamentRepository } from '../../domain/tournament-join-request/tournament.repository.js';
 import { Tournament } from '../../domain/tournament/tournament.js';
 import { throwIfErrors } from '../auth/validation.js';
-import { TournamentLockedError, TournamentNotFoundError } from './errors.js';
+import { PRIZE_LOCKED_MESSAGE, TournamentLockedError, TournamentNotFoundError } from './errors.js';
 import { assertIsOrganizer, type TournamentActor } from './tournament-access.js';
 import { fieldErrors, type TournamentFields } from './tournament-fields.js';
 
@@ -47,8 +47,14 @@ export class UpdateTournament {
     const formatChanged = changes.format !== undefined && changes.format !== tournament.format;
     const roundsChanged =
       changes.roundCount !== undefined && changes.roundCount !== tournament.roundCount;
-    if (sportChanged || formatChanged || roundsChanged) {
+    const prizeChanged =
+      changes.prizePlaces !== undefined && changes.prizePlaces !== tournament.prizePlaces;
+    if (sportChanged || formatChanged || roundsChanged || prizeChanged) {
       const usage = await this.tournaments.usage(tournamentId);
+      // D8: con partidos jugados los premios ya se calcularon sobre ese corte.
+      if (prizeChanged && usage.playedMatches) {
+        throw new TournamentLockedError(PRIZE_LOCKED_MESSAGE);
+      }
       if ((sportChanged || formatChanged) && (usage.participants || usage.teams || usage.matches)) {
         const field = sportChanged ? 'el deporte' : 'el formato';
         throw new TournamentLockedError(

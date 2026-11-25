@@ -83,7 +83,7 @@ class MemTournaments extends TournamentRepository {
     this.searchCalls.push({ criteria, page });
     return { items: this.searchResult, total: this.searchResult.length, page: page.page, limit: page.limit };
   }
-  usageValue = { participants: false, teams: false, matches: false };
+  usageValue = { participants: false, teams: false, matches: false, playedMatches: false };
   roundChanges: Array<{ from: number; to: number } | null> = [];
   async create(t: Tournament) {
     this.items.set(t.id, t);
@@ -540,7 +540,7 @@ describe('Casos de uso de torneos', () => {
     });
 
     it('formato con participantes es 409; con el mismo valor pasa', async () => {
-      tournaments.usageValue = { participants: true, teams: false, matches: false };
+      tournaments.usageValue = { participants: true, teams: false, matches: false, playedMatches: false };
       await expect(update.execute(org(), t.id, { format: 'grupos' })).rejects.toBeInstanceOf(TournamentLockedError);
       await expect(update.execute(org(), t.id, { format: 'liga', name: 'Otro' })).resolves.toMatchObject({ name: 'Otro' });
     });
@@ -549,19 +549,33 @@ describe('Casos de uso de torneos', () => {
       const sport = id();
       await expect(update.execute(org(), t.id, { sportId: sport })).rejects.toBeInstanceOf(ValidationFailedError);
       catalog.sports.add(sport);
-      tournaments.usageValue = { participants: false, teams: true, matches: false };
+      tournaments.usageValue = { participants: false, teams: true, matches: false, playedMatches: false };
       await expect(update.execute(org(), t.id, { sportId: sport })).rejects.toBeInstanceOf(TournamentLockedError);
-      tournaments.usageValue = { participants: false, teams: false, matches: false };
+      tournaments.usageValue = { participants: false, teams: false, matches: false, playedMatches: false };
       await expect(update.execute(org(), t.id, { sportId: sport })).resolves.toMatchObject({ sportId: sport });
     });
 
     it('rondas con partidos es 409; mismo valor 200; sin partidos informa el cambio', async () => {
-      tournaments.usageValue = { participants: true, teams: true, matches: true };
+      tournaments.usageValue = { participants: true, teams: true, matches: true, playedMatches: false };
       await expect(update.execute(org(), t.id, { roundCount: 5 })).rejects.toBeInstanceOf(TournamentLockedError);
       await expect(update.execute(org(), t.id, { roundCount: 3, name: 'Otro' })).resolves.toMatchObject({ name: 'Otro' });
-      tournaments.usageValue = { participants: true, teams: true, matches: false };
+      tournaments.usageValue = { participants: true, teams: true, matches: false, playedMatches: false };
       await update.execute(org(), t.id, { roundCount: 5 });
       expect(tournaments.roundChanges.at(-1)).toEqual({ from: 3, to: 5 });
+    });
+
+    it('D8: puestos con premio con partidos jugados es 409; sin jugados o mismo valor pasa', async () => {
+      tournaments.usageValue = { participants: true, teams: true, matches: true, playedMatches: true };
+      await expect(update.execute(org(), t.id, { prizePlaces: t.prizePlaces + 1 })).rejects.toBeInstanceOf(
+        TournamentLockedError,
+      );
+      await expect(
+        update.execute(org(), t.id, { prizePlaces: t.prizePlaces, name: 'Otro' }),
+      ).resolves.toMatchObject({ name: 'Otro' });
+      tournaments.usageValue = { participants: true, teams: true, matches: true, playedMatches: false };
+      await expect(update.execute(org(), t.id, { prizePlaces: t.prizePlaces + 1 })).resolves.toMatchObject({
+        prizePlaces: t.prizePlaces + 1,
+      });
     });
 
     it('privado a público limpia el token', async () => {

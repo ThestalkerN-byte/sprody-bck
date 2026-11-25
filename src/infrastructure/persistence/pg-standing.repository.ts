@@ -14,74 +14,37 @@ import { ConnectionManager } from '../database/connectionManager.js';
 import { containsPattern } from './sql-like.js';
 
 /**
- * Ranking en vivo (v1, ver PENDIENTES.md). Consulta literal, sin interpolar.
- * Parámetros: $1 torneo, $2 patrón ILIKE escapado (nombre/apellido) o null,
- * $3 email exacto (solo gestores) o null, $4 LIMIT, $5 OFFSET.
- * 1) métricas de TODOS los participantes, 2) RANK sobre el ranking completo,
- * 3) recién después se filtra por la búsqueda: el usuario buscado conserva su puesto.
- * Puntos: se calculan en vivo desde los marcadores de partidos 'jugado' y las reglas
- * del torneo (torneo_reglas_puntuacion). Un resultado exacto suma los puntos de
- * 'resultado_exacto'; si no es exacto pero acierta ganador/empate suma 'acierto_ganador'
- * (no acumulativo). No depende de pronosticos.puntos_obtenidos.
- * Desempate: puntos, aciertos exactos y el primer pronóstico cargado en el torneo
- * (incluye pronósticos de partidos pendientes; ver design.md).
- * El email se usa solo para filtrar; nunca se selecciona.
+ * Ranking leído de `posiciones` (la escribe la carga de resultados, ver standings-writer.ts).
+ * Consulta literal, sin interpolar. Parámetros: $1 torneo, $2 patrón ILIKE escapado
+ * (nombre/apellido) o null, $3 email exacto (solo gestores) o null, $4 LIMIT, $5 OFFSET.
+ * El puesto ya está guardado (RANK por puntos, aciertos exactos y primer pronóstico), así que la
+ * búsqueda filtra sin cambiar la posición real. El email se usa solo para filtrar; nunca se
+ * selecciona. Solo cuenta a los participantes actuales (join con torneo_participantes), aunque
+ * el trigger de baja ya borra la fila de quien sale. Hasta la v1 esto se calculaba en vivo; esa consulta quedó como oráculo en
+ * test/support/live-ranking.ts y test/posiciones-consistencia.pg-spec.ts prueba que coinciden.
  */
 const RANKING_SQL = `
-  WITH reglas AS (
-    SELECT COALESCE(MAX(puntos) FILTER (WHERE codigo = 'resultado_exacto'), 0) AS exacto,
-           COALESCE(MAX(puntos) FILTER (WHERE codigo = 'acierto_ganador'), 0) AS ganador
-    FROM torneo_reglas_puntuacion
-    WHERE torneo_id = $1
-  ),
-  metricas AS (
-    SELECT tp.usuario_id,
-           COALESCE(SUM(
-             CASE
-               WHEN pr.marcador_local = pa.marcador_local
-                AND pr.marcador_visitante = pa.marcador_visitante THEN rg.exacto
-               WHEN sign(pr.marcador_local - pr.marcador_visitante)
-                  = sign(pa.marcador_local - pa.marcador_visitante) THEN rg.ganador
-               ELSE 0
-             END) FILTER (WHERE pa.estado = 'jugado'), 0)::int AS puntos,
-           COUNT(pr.id) FILTER (WHERE pa.estado = 'jugado'
-                              AND pr.marcador_local = pa.marcador_local
-                              AND pr.marcador_visitante = pa.marcador_visitante)::int AS aciertos_exactos,
-           COUNT(pr.id) FILTER (WHERE pa.estado = 'jugado'
-                              AND sign(pr.marcador_local - pr.marcador_visitante)
-                                = sign(pa.marcador_local - pa.marcador_visitante))::int AS aciertos_ganador,
-           COUNT(pr.id) FILTER (WHERE pa.estado = 'jugado')::int AS pronosticos_evaluados,
-           MIN(pr.created_at) AS primer_pronostico
-    FROM torneo_participantes tp
-    LEFT JOIN (pronosticos pr
-               JOIN partidos pa ON pa.id = pr.partido_id
-               JOIN rondas r ON r.id = pa.ronda_id AND r.torneo_id = $1)
-           ON pr.usuario_id = tp.usuario_id
-    CROSS JOIN reglas rg
-    WHERE tp.torneo_id = $1
-    GROUP BY tp.usuario_id, rg.exacto, rg.ganador
-  ),
-  ranking AS (
-    SELECT m.*, RANK() OVER (ORDER BY m.puntos DESC, m.aciertos_exactos DESC,
-                                      m.primer_pronostico ASC NULLS LAST) AS posicion
-    FROM metricas m
-  )
-  SELECT rk.posicion::int AS posicion, u.id, u.nombre, u.apellido, rk.puntos,
-         rk.aciertos_exactos, rk.aciertos_ganador, rk.pronosticos_evaluados,
+  SELECT po.puesto AS posicion, u.id, u.nombre, u.apellido, po.puntos,
+         po.aciertos AS aciertos_exactos, po.aciertos_ganador, po.pronosticos_evaluados,
          count(*) OVER() AS total
-  FROM ranking rk
-  JOIN usuarios u ON u.id = rk.usuario_id
-  WHERE ($2::text IS NULL AND $3::text IS NULL)
-     OR u.nombre ILIKE $2 ESCAPE '\\'
-     OR u.apellido ILIKE $2 ESCAPE '\\'
-     OR (u.nombre || ' ' || COALESCE(u.apellido, '')) ILIKE $2 ESCAPE '\\'
-     OR lower(u.email) = lower($3)
-  ORDER BY rk.posicion, u.apellido NULLS LAST, u.nombre, u.id
+  FROM posiciones po
+  JOIN torneo_participantes tp ON tp.torneo_id = po.torneo_id AND tp.usuario_id = po.usuario_id
+  JOIN usuarios u ON u.id = po.usuario_id
+  WHERE po.torneo_id = $1
+    AND (($2::text IS NULL AND $3::text IS NULL)
+      OR u.nombre ILIKE $2 ESCAPE '\\'
+      OR u.apellido ILIKE $2 ESCAPE '\\'
+      OR (u.nombre || ' ' || COALESCE(u.apellido, '')) ILIKE $2 ESCAPE '\\'
+      OR lower(u.email) = lower($3))
+  ORDER BY po.puesto NULLS LAST, u.apellido NULLS LAST, u.nombre, u.id
   LIMIT $4 OFFSET $5`;
 
-/** Total barato para una página fuera de rango sin búsqueda: no agrega pronósticos. */
+/** Total barato para una página fuera de rango sin búsqueda: una fila por participante. */
 const PARTICIPANTS_COUNT_SQL = `
-  SELECT count(*) AS total FROM torneo_participantes WHERE torneo_id = $1`;
+  SELECT count(*) AS total
+  FROM posiciones po
+  JOIN torneo_participantes tp ON tp.torneo_id = po.torneo_id AND tp.usuario_id = po.usuario_id
+  WHERE po.torneo_id = $1`;
 
 interface RankingRow {
   posicion: number;

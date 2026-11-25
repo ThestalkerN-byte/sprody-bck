@@ -13,6 +13,16 @@ import { ListSupervisors } from '../application/tournaments/list-supervisors.js'
 import { ConnectionManager } from '../infrastructure/database/connectionManager.js';
 import { TorneosController } from './torneos.controller.js';
 import { TorneosModule } from './torneos.module.js';
+import { PartidosController } from './partidos.controller.js';
+import { AddTournamentTeam } from '../application/tournaments/add-tournament-team.js';
+import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
+import { CreateMatch } from '../application/tournaments/create-match.js';
+import { UpdateMatch } from '../application/tournaments/update-match.js';
+import { ListMatches } from '../application/tournaments/list-matches.js';
+import { UpsertPrediction } from '../application/tournaments/upsert-prediction.js';
+import { UpsertPredictionsBulk } from '../application/tournaments/upsert-predictions-bulk.js';
+import { ListMyPredictions } from '../application/tournaments/list-my-predictions.js';
+import { RecordMatchResult } from '../application/tournaments/record-match-result.js';
 
 describe('TorneosModule', () => {
   it('resuelve la inyección de dependencias del controller y los casos de uso', async () => {
@@ -36,5 +46,15 @@ describe('TorneosModule', () => {
     expect(module.get(AssignSupervisor)).toBeInstanceOf(AssignSupervisor);
     expect(module.get(RemoveSupervisor)).toBeInstanceOf(RemoveSupervisor);
     expect(module.get(ListSupervisors)).toBeInstanceOf(ListSupervisors);
+    expect(module.get(PartidosController)).toBeInstanceOf(PartidosController);
+    expect(module.get(AddTournamentTeam)).toBeInstanceOf(AddTournamentTeam);
+    expect(module.get(ListTournamentTeams)).toBeInstanceOf(ListTournamentTeams);
+    expect(module.get(CreateMatch)).toBeInstanceOf(CreateMatch);
+    expect(module.get(UpdateMatch)).toBeInstanceOf(UpdateMatch);
+    expect(module.get(ListMatches)).toBeInstanceOf(ListMatches);
+    expect(module.get(UpsertPrediction)).toBeInstanceOf(UpsertPrediction);
+    expect(module.get(UpsertPredictionsBulk)).toBeInstanceOf(UpsertPredictionsBulk);
+    expect(module.get(ListMyPredictions)).toBeInstanceOf(ListMyPredictions);
+    expect(module.get(RecordMatchResult)).toBeInstanceOf(RecordMatchResult);
   });
 });

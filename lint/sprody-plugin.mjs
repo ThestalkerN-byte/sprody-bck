@@ -2,6 +2,7 @@
 // hallazgo de revisión de seguridad y existe para no repetirlo.
 const SQL = /\b(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[\s\S]*\b(FROM|INTO|SET|WHERE|VALUES)\b/i;
 const SENSITIVE = new Set(['invitationToken', 'token_invitacion', 'email', 'passwordHash', 'password_hash']);
+const HTTP = new Set(['Get', 'Post', 'Put', 'Patch', 'Delete']);
 const decoName = (d) =>
   d.expression.type === 'CallExpression' ? d.expression.callee.name : d.expression.name;
 
@@ -65,14 +66,39 @@ export default {
         };
       },
     },
-    // Ruta anónima (@OptionalAuth) sin @Throttle: endpoint público sin límite por IP.
-    'optional-auth-requires-throttle': {
+    // Ruta anónima (@Public/@OptionalAuth, en el método o en la clase) sin decisión explícita de límite.
+    // El ThrottlerGuard es global, pero el default es para usuarios logueados: una ruta anónima
+    // tiene que declarar su propio @Throttle (o @SkipThrottle si es deliberado, como un health check).
+    'route-requires-throttle': {
       create(ctx) {
         return {
-          MethodDefinition(node) {
-            const ds = (node.decorators ?? []).map(decoName);
-            if (ds.includes('OptionalAuth') && !ds.includes('Throttle')) {
-              ctx.report({ node: node.key, message: 'Ruta @OptionalAuth sin @Throttle/@UseGuards(ThrottlerGuard).' });
+          ClassDeclaration(cls) {
+            const cd = (cls.decorators ?? []).map(decoName);
+            if (!cd.includes('Controller')) return;
+            const classAnon = cd.includes('Public');
+            const classLimit = cd.includes('Throttle') || cd.includes('SkipThrottle');
+            for (const m of cls.body.body) {
+              if (m.type !== 'MethodDefinition') continue;
+              const md = (m.decorators ?? []).map(decoName);
+              if (!md.some((n) => HTTP.has(n))) continue;
+              const anon = classAnon || md.includes('Public') || md.includes('OptionalAuth');
+              const limit = classLimit || md.includes('Throttle') || md.includes('SkipThrottle');
+              if (anon && !limit) {
+                ctx.report({ node: m.key, message: 'Ruta anónima sin @Throttle explícito (o @SkipThrottle justificado).' });
+              }
+            }
+          },
+        };
+      },
+    },
+    // @UseGuards(ThrottlerGuard) con el guard ya global: cada pedido se cuenta dos veces.
+    'no-local-throttler-guard': {
+      create(ctx) {
+        return {
+          Decorator(node) {
+            const e = node.expression;
+            if (e.type === 'CallExpression' && e.callee.name === 'UseGuards' && e.arguments.some((a) => a.name === 'ThrottlerGuard')) {
+              ctx.report({ node, message: 'ThrottlerGuard ya es global (APP_GUARD): no lo repitas con @UseGuards.' });
             }
           },
         };

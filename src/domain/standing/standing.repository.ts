@@ -5,7 +5,7 @@ import { type StandingRow, type StandingSearchCriteria } from './standing-rankin
 /**
  * Ranking de un torneo. La posición se calcula sobre todos los participantes y el filtro de
  * búsqueda se aplica después, así un usuario buscado conserva su puesto real.
- * v1: cálculo en vivo desde pronósticos (ver PENDIENTES.md sobre la tabla `posiciones`).
+ * Se lee de la tabla `posiciones`, que escribe la carga de resultados.
  */
 export abstract class StandingRepository {
   abstract rank(

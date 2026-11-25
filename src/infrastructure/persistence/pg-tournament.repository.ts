@@ -9,7 +9,11 @@ import {
   TournamentRepository,
   type TournamentUsage,
 } from '../../domain/tournament-join-request/tournament.repository.js';
-import { TournamentLockedError } from '../../application/tournaments/errors.js';
+import {
+  PRIZE_LOCKED_MESSAGE,
+  TournamentLockedError,
+} from '../../application/tournaments/errors.js';
+import { recalcPlaces } from './standings-writer.js';
 import { ConnectionManager } from '../database/connectionManager.js';
 import { containsPattern } from './sql-like.js';
 import {
@@ -176,9 +180,24 @@ export class PgTournamentRepository extends TournamentRepository {
     rounds: { from: number; to: number } | null,
   ): Promise<void> {
     await this.db.withTransaction(async (client) => {
-      await client.query('SELECT id FROM torneos WHERE id = $1 FOR UPDATE', [
-        t.id,
-      ]);
+      const current = await client.query<{ puestos_con_premio: number }>(
+        'SELECT puestos_con_premio FROM torneos WHERE id = $1 FOR UPDATE',
+        [t.id],
+      );
+      const prizeChanged =
+        current.rows[0] !== undefined &&
+        Number(current.rows[0].puestos_con_premio) !== t.prizePlaces;
+      if (prizeChanged) {
+        // Revalida bajo el lock: un resultado cargado en paralelo no debe dejar premios inconsistentes.
+        const played = await client.query(
+          `SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+           WHERE r.torneo_id = $1 AND p.estado = 'jugado' LIMIT 1`,
+          [t.id],
+        );
+        if (played.rows.length > 0) {
+          throw new TournamentLockedError(PRIZE_LOCKED_MESSAGE);
+        }
+      }
       if (rounds) {
         const matches = await client.query(
           `SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
@@ -225,6 +244,7 @@ export class PgTournamentRepository extends TournamentRepository {
           [t.id, rounds.from, rounds.to],
         );
       }
+      if (prizeChanged) await recalcPlaces(client, t.id);
     });
   }
 
@@ -233,7 +253,9 @@ export class PgTournamentRepository extends TournamentRepository {
       `SELECT EXISTS (SELECT 1 FROM torneo_participantes WHERE torneo_id = $1) AS participants,
               EXISTS (SELECT 1 FROM torneo_equipos WHERE torneo_id = $1) AS teams,
               EXISTS (SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
-                      WHERE r.torneo_id = $1) AS matches`,
+                      WHERE r.torneo_id = $1) AS matches,
+              EXISTS (SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+                      WHERE r.torneo_id = $1 AND p.estado = 'jugado') AS "playedMatches"`,
       [tournamentId],
     );
     return result.rows[0];

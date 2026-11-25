@@ -1,3 +1,4 @@
+import { Throttle } from '@nestjs/throttler';
 import {
   Body,
   Controller,
@@ -37,6 +38,15 @@ import { ApiErrors } from '../swagger/api-errors.decorator.js';
 import { AuthResponseDto, PublicUserResponseDto } from './dto/public-user.response.dto.js';
 import { Public } from './public.decorator.js';
 
+// Límites por IP más estrictos que el default global en rutas de credenciales:
+// frenan la fuerza bruta de contraseñas y el abuso del envío de emails de recuperación.
+export const LOGINS_POR_MINUTO = 10;
+export const REGISTROS_POR_MINUTO = 5;
+export const REFRESH_POR_MINUTO = 30;
+export const RECUPEROS_POR_MINUTO = 5;
+export const CAMBIOS_CLAVE_POR_MINUTO = 5;
+
+
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
@@ -53,13 +63,14 @@ export class AuthController {
 
   @Public()
   @Post('register')
+  @Throttle({ default: { limit: REGISTROS_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Registra un jugador e inicia sesión',
     description:
       'Crea la cuenta con rol JUGADOR e inicia sesión de inmediato. Además setea las cookies httpOnly `sprody_access` y `sprody_refresh`. Devuelve el accessToken y el usuario en el cuerpo.',
   })
   @ApiCreatedResponse({ type: AuthResponseDto })
-  @ApiErrors(400, 409)
+  @ApiErrors(400, 409, 429)
   async register(
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) response: Response,
@@ -71,6 +82,7 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @Throttle({ default: { limit: LOGINS_POR_MINUTO, ttl: 60_000 } })
   @HttpCode(200)
   @ApiOperation({
     summary: 'Inicia sesión',
@@ -78,7 +90,7 @@ export class AuthController {
       'Valida correo y contraseña. Además setea las cookies httpOnly `sprody_access` y `sprody_refresh`. Devuelve el accessToken y el usuario en el cuerpo. Responde 401 si las credenciales son incorrectas y 403 si la cuenta está inactiva.',
   })
   @ApiOkResponse({ type: AuthResponseDto })
-  @ApiErrors(400, 401, 403)
+  @ApiErrors(400, 401, 403, 429)
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) response: Response,
@@ -110,6 +122,7 @@ export class AuthController {
 
   @Public()
   @Post('refresh')
+  @Throttle({ default: { limit: REFRESH_POR_MINUTO, ttl: 60_000 } })
   @HttpCode(200)
   @ApiOperation({
     summary: 'Rota el refresh y emite un access token nuevo',
@@ -117,7 +130,7 @@ export class AuthController {
       'Lee el refresh token de la cookie `sprody_refresh` (no recibe cuerpo), lo rota y emite un nuevo access token. Además setea las cookies httpOnly `sprody_access` y `sprody_refresh`. Devuelve el accessToken y el usuario en el cuerpo. Responde 401 si la cookie falta, expiró o fue revocada.',
   })
   @ApiOkResponse({ type: AuthResponseDto })
-  @ApiErrors(401)
+  @ApiErrors(401, 429)
   async refresh(
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: Response,
@@ -129,6 +142,7 @@ export class AuthController {
 
   @Public()
   @Post('forgot-password')
+  @Throttle({ default: { limit: RECUPEROS_POR_MINUTO, ttl: 60_000 } })
   @HttpCode(200)
   @ApiOperation({
     summary: 'Pide un token para restablecer la contraseña',
@@ -136,13 +150,14 @@ export class AuthController {
       'Si el correo pertenece a una cuenta, se genera un token de un solo uso y se notifica. Por seguridad la respuesta es siempre la misma, exista o no la cuenta.',
   })
   @ApiOkResponse({ schema: { type: 'object', properties: { message: { type: 'string', example: 'Si el correo está registrado, vas a recibir instrucciones para restablecer la contraseña.' } } } })
-  @ApiErrors(400)
+  @ApiErrors(400, 429)
   forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.forgotPasswordUseCase.execute(dto.email);
   }
 
   @Public()
   @Post('reset-password')
+  @Throttle({ default: { limit: RECUPEROS_POR_MINUTO, ttl: 60_000 } })
   @HttpCode(200)
   @ApiOperation({
     summary: 'Restablece la contraseña con el token de un solo uso',
@@ -150,7 +165,7 @@ export class AuthController {
       'Cambia la contraseña usando el token recibido por forgot-password. Responde 400 si los datos no cumplen la política o no coinciden, o si el enlace es inválido, expiró o ya fue usado.',
   })
   @ApiOkResponse({ schema: { type: 'object', properties: { message: { type: 'string', example: 'Contraseña actualizada' } } } })
-  @ApiErrors(400)
+  @ApiErrors(400, 429)
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.resetPasswordUseCase.execute(
       dto.token,
@@ -160,6 +175,7 @@ export class AuthController {
   }
 
   @Post('change-password')
+  @Throttle({ default: { limit: CAMBIOS_CLAVE_POR_MINUTO, ttl: 60_000 } })
   @HttpCode(200)
   @ApiBearerAuth()
   @ApiOperation({
@@ -168,7 +184,7 @@ export class AuthController {
       'Requiere la contraseña actual y una nueva distinta que cumpla la política. Abre una sesión nueva: setea las cookies httpOnly `sprody_access` y `sprody_refresh` y devuelve el accessToken y el usuario en el cuerpo. Es una de las rutas permitidas cuando el usuario debe cambiar la contraseña. Responde 400 si la actual es incorrecta o la nueva es inválida.',
   })
   @ApiOkResponse({ type: AuthResponseDto })
-  @ApiErrors(400, 401)
+  @ApiErrors(400, 401, 429)
   async changePassword(
     @Body() dto: ChangePasswordDto,
     @Req() request: AuthRequest,

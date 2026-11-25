@@ -1,5 +1,7 @@
 # Diseño: tabla de posiciones
 
+> **Actualización 2026-11-25 (`openspec/changes/pronosticos-torneo`):** el ranking ya no se calcula en vivo. Ahora se lee de la tabla `posiciones`, que escribe la carga de resultados. La consulta en vivo descrita abajo quedó como oráculo de test (`test/support/live-ranking.ts`), y `test/posiciones-consistencia.pg-spec.ts` verifica que la tabla escrita da exactamente el mismo resultado.
+
 ## Origen de los datos (v1: cálculo en vivo)
 - **Por qué en vivo:** la tabla `posiciones` existe pero ningún flujo la escribe. Ver el pendiente importante en `PENDIENTES.md`. Por eso el ranking se agrega en cada pedido desde `torneo_participantes LEFT JOIN pronosticos`, contando solo los partidos con estado `jugado`.
 - **Puntos en vivo:** no se usa `pronosticos.puntos_obtenidos` (nadie la escribe). Los puntos se calculan en la consulta con los marcadores de cada partido `jugado` y las reglas del torneo en `torneo_reglas_puntuacion`:

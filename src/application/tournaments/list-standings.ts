@@ -5,9 +5,8 @@ import { type StandingRow } from '../../domain/standing/standing-ranking.js';
 import { TournamentRepository } from '../../domain/tournament-join-request/tournament.repository.js';
 import { TournamentParticipantRepository } from '../../domain/tournament-join-request/tournament-participant.repository.js';
 import { TournamentSupervisorRepository } from '../../domain/tournament-join-request/tournament-supervisor.repository.js';
-import { type Tournament } from '../../domain/tournament/tournament.js';
 import { NotAllowedToViewStandingsError, TournamentNotFoundError } from './errors.js';
-import { canManage, type TournamentActor } from './tournament-access.js';
+import { tournamentViewAccess, type TournamentActor } from './tournament-access.js';
 
 export interface ListStandingsQuery {
   page: number;
@@ -43,12 +42,13 @@ export class ListStandings {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
 
-    const manager = actor
-      ? await canManage(actor, tournament, this.supervisors)
-      : false;
-    if (!(await this.canView(actor, tournament, manager))) {
-      throw new NotAllowedToViewStandingsError();
-    }
+    const { canView, manager } = await tournamentViewAccess(
+      actor,
+      tournament,
+      this.supervisors,
+      this.participants,
+    );
+    if (!canView) throw new NotAllowedToViewStandingsError();
 
     const text = query.search?.trim();
     const page = await this.standings.rank(
@@ -66,16 +66,5 @@ export class ListStandings {
         receivesPrize: row.position <= tournament.prizePlaces,
       })),
     };
-  }
-
-  private async canView(
-    actor: TournamentActor | null,
-    tournament: Tournament,
-    manager: boolean,
-  ): Promise<boolean> {
-    if (tournament.visibility === 'publico') return true;
-    if (!actor) return false;
-    if (manager) return true;
-    return this.participants.exists(tournament.id, actor.userId);
   }
 }
