@@ -134,6 +134,22 @@ describe.skipIf(!url)('Solicitudes paginadas contra Postgres', () => {
     ).rejects.toThrow();
   });
 
+  it('la búsqueda por email no encuentra a quien solo pidió entrar a otro torneo', async () => {
+    const a = await privateTournament();
+    const b = await privateTournament();
+    const inA = await pg.user('Esta', 'EnA', 'JUGADOR');
+    const onlyB = await pg.user('Solo', 'EnB', 'JUGADOR');
+    await request(a, inA, '2026-05-01T00:00:00Z');
+    await request(b, onlyB, '2026-05-01T00:00:00Z');
+    const { rows } = await pg.pool.query<{ email: string }>('SELECT email FROM usuarios WHERE id = $1', [onlyB]);
+
+    const full = await listing.list(a, { text: rows[0].email }, { page: 1, limit: 10 });
+    expect(full).toMatchObject({ items: [], total: 0 });
+    const part = await listing.list(a, { text: rows[0].email.slice(0, 8) }, { page: 1, limit: 10 });
+    expect(part.items.map((r) => r.requester.id)).not.toContain(onlyB);
+    expect((await listing.list(b, { text: rows[0].email }, { page: 1, limit: 10 })).items[0].requester.id).toBe(onlyB);
+  });
+
   it('la migración es idempotente, crea el índice nuevo y borra el viejo', async () => {
     await pg.pool.query(MIGRATION);
     await pg.pool.query(MIGRATION);

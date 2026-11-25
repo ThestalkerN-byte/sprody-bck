@@ -21,7 +21,8 @@
     "sprody/route-requires-throttle": "error",
     "sprody/no-local-throttler-guard": "error",
     "sprody/tournament-write-requires-lock": "error",
-    "sprody/lock-result-checked": "error"
+    "sprody/lock-result-checked": "error",
+    "sprody/admin-presenter-scope": "error"
   },
   "overrides": [
     {

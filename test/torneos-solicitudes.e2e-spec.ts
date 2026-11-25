@@ -130,6 +130,16 @@ describe('Solicitudes paginadas (e2e)', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
+  it('403 para un supervisor de otro torneo, sin emails en la respuesta', async () => {
+    roles = ['SUPERVISOR'];
+    userId = J;
+    isSupervisorOf.mockResolvedValue(false);
+    const res = await request(app.getHttpServer()).get(url).set(auth).expect(403);
+    expect(isSupervisorOf).toHaveBeenCalled();
+    expect(JSON.stringify(res.body)).not.toContain('@');
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it('404 si el torneo no existe', async () => {
     findById.mockResolvedValue(null);
     await request(app.getHttpServer()).get(url).set(auth).expect(404);

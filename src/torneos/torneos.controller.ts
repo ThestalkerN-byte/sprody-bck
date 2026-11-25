@@ -59,7 +59,7 @@ import { AssignSupervisorDto } from './dto/assign-supervisor.dto.js';
 import {
   toAssignedSupervisor,
   toPublicSupervisor,
-} from './supervisor.presenter.js';
+} from './supervisor-admin.presenter.js';
 import { toPublicTournament } from './tournament.presenter.js';
 import { ApiErrors } from '../swagger/api-errors.decorator.js';
 import { TournamentResponseDto } from './dto/tournament.response.dto.js';
@@ -508,7 +508,7 @@ export class TorneosController {
       { userId: auth.user.id, roles: auth.roles },
       torneoId as typeof auth.user.id,
     );
-    return supervisors.map(toPublicSupervisor);
+    return supervisors.map((s) => toPublicSupervisor(s));
   }
 
   @Post('solicitudes/:solicitudId/aceptar')

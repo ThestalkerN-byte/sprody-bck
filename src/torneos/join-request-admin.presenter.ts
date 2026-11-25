@@ -34,7 +34,6 @@ export function toAdminJoinRequest(row: JoinRequestRow): AdminJoinRequest {
       id: requester.id,
       nombre: requester.firstName,
       apellido: requester.lastName,
-      // oxlint-disable-next-line sprody/no-sensitive-in-presenter -- backoffice: solo gestores
       email: requester.email,
     },
   };
