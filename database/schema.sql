@@ -102,6 +102,12 @@ COMMENT ON COLUMN usuarios.provincia_id IS 'Id de provincia de Countries States 
 COMMENT ON COLUMN usuarios.ciudad_id IS 'Id de ciudad de Countries States Cities Database.';
 
 CREATE UNIQUE INDEX usuarios_email_uk ON usuarios (lower(email));
+-- Buscador de usuarios (GET /usuarios): ILIKE sobre email, nombre, apellido y "nombre apellido".
+CREATE INDEX usuarios_email_trgm_idx ON usuarios USING gin (email gin_trgm_ops);
+CREATE INDEX usuarios_nombre_trgm_idx ON usuarios USING gin (nombre gin_trgm_ops);
+CREATE INDEX usuarios_apellido_trgm_idx ON usuarios USING gin (apellido gin_trgm_ops);
+CREATE INDEX usuarios_nombre_completo_trgm_idx
+  ON usuarios USING gin ((nombre || ' ' || COALESCE(apellido, '')) gin_trgm_ops);
 
 CREATE TABLE usuario_roles (
   usuario_id uuid NOT NULL,

@@ -1,4 +1,4 @@
-import { Body, Controller, Param, ParseUUIDPipe, Patch, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -6,7 +6,9 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { UUID } from 'crypto';
+import { SearchUsers } from '../application/users/search-users.js';
 import { UpdateUserProfile } from '../application/users/update-user-profile.js';
 import { UpdateUserRoles } from '../application/users/update-user-roles.js';
 import { type AuthRequest, requireAuth } from '../auth/auth-request.js';
@@ -18,6 +20,12 @@ import { UpdateProfileDto } from './update-profile.dto.js';
 import { UpdateRolesDto } from './update-roles.dto.js';
 import { UserRolesResponseDto } from './user-roles.response.dto.js';
 import { toPublicUserRoles } from './user-admin.presenter.js';
+import { SearchUsersQueryDto } from './search-users.query.dto.js';
+import { toUserSearchResponse } from './user-search-admin.presenter.js';
+import { UserSearchResponseDto } from './user-search.response.dto.js';
+
+/** Búsquedas de usuarios por minuto: más estricto que los listados porque devuelve datos personales. */
+export const BUSQUEDAS_USUARIOS_POR_MINUTO = 30;
 
 @ApiBearerAuth()
 @ApiTags('usuarios')
@@ -26,7 +34,30 @@ export class UsuariosController {
   constructor(
     private readonly updateUserRoles: UpdateUserRoles,
     private readonly updateUserProfile: UpdateUserProfile,
+    private readonly searchUsers: SearchUsers,
   ) {}
+
+  @Get()
+  @Roles('ADMIN')
+  @Throttle({ default: { limit: BUSQUEDAS_USUARIOS_POR_MINUTO, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Buscador general de usuarios',
+    description:
+      'Para encontrar un usuario registrado, por ejemplo para asignarlo como supervisor (POST /torneos/{torneoId}/supervisores recibe su id). Solo ADMIN y SADMIN. `busqueda` es obligatoria (3 a 100 caracteres). No hay paginado ni total: si `hayMas` es true, afiná la búsqueda. El usuario que busca nunca aparece en los resultados.\n\n' +
+      '**SADMIN**: busca cualquier parte del email, nombre, apellido o "nombre apellido", incluye usuarios inactivos y devuelve email, roles, activo y supervisaTorneoId. `limit` hasta 20.\n\n' +
+      '**ADMIN**: busca el email completo (sin distinguir mayúsculas) o el comienzo de "nombre apellido" (ej. "Juan Pé"), solo usuarios activos. Devuelve id, nombre y apellido; el email solo si se buscó completo. `limit` se recorta a 10.\n\n' +
+      'Orden: email exacto, email que empieza con el texto (solo SADMIN), nombre o apellido que empieza con el texto y, por último, el resto. Límite: 30 búsquedas por minuto.',
+  })
+  @ApiOkResponse({ description: 'Usuarios encontrados', type: UserSearchResponseDto })
+  @ApiErrors(400, 401, 403, 429)
+  async buscar(@Query() query: SearchUsersQueryDto, @Req() request: AuthRequest) {
+    const auth = requireAuth(request);
+    const result = await this.searchUsers.execute(
+      { userId: auth.user.id, roles: auth.roles },
+      { text: query.busqueda, limit: query.limit },
+    );
+    return toUserSearchResponse(result);
+  }
 
   @Patch(':usuarioId')
   @ApiOperation({

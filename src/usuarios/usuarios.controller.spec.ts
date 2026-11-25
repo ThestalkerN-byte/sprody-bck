@@ -17,7 +17,7 @@ describe('UsuariosController', () => {
       user: { id: TARGET, email: 'a@b.com', passwordHash: 'secreto' },
       roles: ['ADMIN'],
     });
-    const controller = new UsuariosController({ execute } as never, {} as never);
+    const controller = new UsuariosController({ execute } as never, {} as never, {} as never);
     const request = { auth: { user: { id: ME }, roles: ['SADMIN'] } } as unknown as AuthRequest;
 
     const body = await controller.actualizarRoles(TARGET, { roles: ['ADMIN'] }, request);
@@ -39,7 +39,7 @@ describe('UsuariosController', () => {
       },
       roles: ['JUGADOR'],
     });
-    const controller = new UsuariosController({} as never, { execute } as never);
+    const controller = new UsuariosController({} as never, { execute } as never, {} as never);
     const request = { auth: { user: { id: ME }, roles: ['JUGADOR'] } } as unknown as AuthRequest;
 
     const body = await controller.actualizarPerfil(ME, { nombre: 'Lu' }, request);
@@ -49,5 +49,22 @@ describe('UsuariosController', () => {
       id: ME, nombre: 'Lu', apellido: 'Paz', email: 'a@b.com', fechaNacimiento: '1990-05-17',
       paisId: 1, provinciaId: 2, ciudadId: 3, roles: ['JUGADOR'], mustChangePassword: false,
     });
+  });
+
+  it('buscar exige ADMIN (SADMIN pasa por el guard) y tiene throttle de 30/min', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, UsuariosController.prototype.buscar)).toEqual(['ADMIN']);
+    const keys = Reflect.getMetadataKeys(UsuariosController.prototype.buscar).map(String);
+    expect(keys.some((k) => k.includes('THROTTLER') && k.includes('LIMIT'))).toBe(true);
+  });
+
+  it('buscar delega con el actor y responde {items, limit, hayMas}', async () => {
+    const execute = vi.fn().mockResolvedValue({ mode: 'restricted', items: [], limit: 10, hasMore: false });
+    const controller = new UsuariosController({} as never, {} as never, { execute } as never);
+    const request = { auth: { user: { id: ME }, roles: ['ADMIN'] } } as unknown as AuthRequest;
+
+    const body = await controller.buscar({ busqueda: 'ana', limit: 10 }, request);
+
+    expect(execute).toHaveBeenCalledWith({ userId: ME, roles: ['ADMIN'] }, { text: 'ana', limit: 10 });
+    expect(body).toEqual({ items: [], limit: 10, hayMas: false });
   });
 });

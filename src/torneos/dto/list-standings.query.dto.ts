@@ -9,7 +9,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { MAX_PAGE, blankToUndefined } from './query-helpers.js';
+import { MAX_PAGE, blankToUndefined } from '../../infrastructure/http/query-helpers.js';
 
 export const MAX_STANDINGS_LIMIT = 100;
 

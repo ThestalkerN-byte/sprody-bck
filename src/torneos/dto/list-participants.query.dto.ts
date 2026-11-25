@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { MAX_PAGE, blankToUndefined } from './query-helpers.js';
+import { MAX_PAGE, blankToUndefined } from '../../infrastructure/http/query-helpers.js';
 
 export const MAX_PARTICIPANTS_LIMIT = 100;
 

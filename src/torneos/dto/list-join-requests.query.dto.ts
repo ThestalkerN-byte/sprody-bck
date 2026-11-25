@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { type JoinRequestStatus } from '../../domain/tournament-join-request/iTournamentJoinRequest.js';
-import { MAX_PAGE, blankToUndefined } from './query-helpers.js';
+import { MAX_PAGE, blankToUndefined } from '../../infrastructure/http/query-helpers.js';
 
 export const MAX_JOIN_REQUESTS_LIMIT = 50;
 export const JOIN_REQUEST_STATUSES: readonly JoinRequestStatus[] = [

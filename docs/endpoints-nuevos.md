@@ -162,7 +162,34 @@ Ejemplo: `GET /torneos/:torneoId/solicitudes?page=1&limit=10&estado=pendiente`
 
 ---
 
-## 5. Cambios en endpoints existentes
+## 5. Buscador general de usuarios
+
+### `GET /usuarios`
+Busca un usuario registrado, por ejemplo para asignarlo como supervisor: `POST /torneos/:torneoId/supervisores` recibe su `id`. Solo ADMIN y SADMIN; el resto recibe 403.
+
+| Query | Tipo | Default | Notas |
+|---|---|---|---|
+| `busqueda` | string | | **Obligatoria**, 3 a 100 caracteres. Vacía da 400. |
+| `limit` | int | 10 | 1 a 20. Para ADMIN se recorta a 10 sin error. |
+
+- **Respuesta:** `{ items, limit, hayMas }`. No hay paginado ni total: si `hayMas` es `true`, hay que afinar la búsqueda.
+- **El usuario que busca nunca aparece** en los resultados.
+- **Límite:** 30 búsquedas por minuto. El front debería esperar unos 300 ms entre teclas antes de buscar.
+
+Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) no pueda juntar los emails de la plataforma:
+
+| | SADMIN | ADMIN |
+|---|---|---|
+| Cómo busca | Cualquier parte del email, nombre, apellido o "nombre apellido" | Email completo (sin distinguir mayúsculas) o comienzo de "nombre apellido" (ej. `Juan Pé`) |
+| Qué ve | `id`, `nombre`, `apellido`, `email`, `roles`, `activo`, `supervisaTorneoId` | `id`, `nombre`, `apellido` y `email` solo si buscó el email completo (si no, `null`) |
+| Usuarios inactivos | Aparecen | No aparecen |
+| `limit` máximo | 20 | 10 |
+
+**Orden:** email exacto, email que empieza con el texto (solo SADMIN), nombre o apellido que empieza con el texto y, al final, el resto.
+
+---
+
+## 6. Cambios en endpoints existentes
 - **`POST /torneos` y `PATCH /torneos/:torneoId`:**
   - nuevo campo `descripcion`, opcional, de hasta 500 caracteres; si viene vacío se guarda como `null`;
   - `nombre` y `descripcion` rechazan caracteres de control;
@@ -179,16 +206,17 @@ Ejemplo: `GET /torneos/:torneoId/solicitudes?page=1&limit=10&estado=pendiente`
   | recuperar y cambiar contraseña | 5 |
 - **Toda la API:** límite global de 120 pedidos por minuto por IP.
 
-## 6. Despliegue
+## 7. Despliegue
 1. Instalar las dependencias. Se agregó `@nestjs/throttler`.
 2. Correr las migraciones **en este orden y con la API detenida**:
    1. `database/migrations/2026-11-20-listar-torneos.sql`
    2. `database/migrations/2026-11-25-pronosticos.sql`
    3. `database/migrations/2026-11-25-participantes.sql`
    4. `database/migrations/2026-11-26-solicitudes-paginado.sql`
+   5. `database/migrations/2026-11-27-buscador-usuarios.sql`
 3. Variables de entorno nuevas:
    - `DB_STATEMENT_TIMEOUT_MS`: tiempo máximo por consulta. Default 5000.
    - `TRUST_PROXY`: cantidad de saltos o IPs del proxy. Si no hay proxy, dejarla vacía. **No acepta `true`.**
 
-## 7. Pendientes de las peticiones
-- **6:** `GET /usuarios`, buscador general.
+## 8. Pendientes de las peticiones
+Ninguno: las 6 peticiones están implementadas.
