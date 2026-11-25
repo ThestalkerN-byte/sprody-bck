@@ -116,7 +116,7 @@ describe('Participantes (e2e)', () => {
     roles = ['JUGADOR'];
     userId = J;
     await request(app.getHttpServer()).delete(`/torneos/${T}/participantes/me`).set(auth).expect(204);
-    expect(remove).toHaveBeenCalledWith(T, J, { onlyBeforeFirstPlayedMatch: true });
+    expect(remove).toHaveBeenCalledWith(T, J, { onlyBeforeFirstPlayedMatch: true, expelledBy: null });
   });
 
   it('DELETE participantes/:usuarioId: 204 para el organizador, 409 al organizador, 400 con id inválido', async () => {
@@ -127,7 +127,7 @@ describe('Participantes (e2e)', () => {
 
   it('PATCH finalizar: 204 y, con el torneo finalizado, la baja responde 409', async () => {
     await request(app.getHttpServer()).patch(`/torneos/${T}/finalizar`).set(auth).expect(204);
-    expect(finish).toHaveBeenCalledWith(T);
+    expect(finish).toHaveBeenCalledWith(T, ORG);
     findById.mockResolvedValue(tournament('finalizado'));
     await request(app.getHttpServer()).delete(`/torneos/${T}/participantes/${J}`).set(auth).expect(409);
   });

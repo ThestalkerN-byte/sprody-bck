@@ -31,3 +31,13 @@ Los pronósticos se conservan. Si la persona vuelve a entrar, `syncParticipantSt
 
 ## Listado
 Consulta literal (`pg-participant-listing.repository.ts`) con `count(*) OVER()`, el patrón escapado con `ESCAPE '\'` y el índice nuevo `torneo_participantes (torneo_id, fecha_alta DESC, usuario_id)`. Para una página fuera de rango sin búsqueda, el total sale de un `count(*)` barato.
+
+## Ajustes de la revisión de seguridad
+
+- **Finalizado bloquea todas las escrituras.** Además de las altas, bajas, pronósticos, resultados, fixture y ediciones, también asignar o quitar supervisores, regenerar el link de invitación y crear solicitudes. Todas toman `lockTournament` (que rechaza un torneo finalizado) y el caso de uso responde 409 antes de abrir la transacción. La creación de solicitudes ahora corre bajo el lock: una finalización en paralelo ya no puede dejar una solicitud pendiente en un torneo cerrado.
+- **Finalizar rechaza las solicitudes pendientes** en la misma transacción, resueltas por quien finaliza. Si no, quedarían pendientes para siempre (resolverlas también da 409).
+- **La baja es una expulsión.** `DELETE .../participantes/:usuarioId` registra la baja en `torneo_expulsiones (torneo_id, usuario_id, expulsado_por, created_at)`. Bajo el lock, el alta directa, la creación de solicitudes y la aceptación de una solicitud rechazan a un expulsado con 409 `ParticipantExpelledError` (rechazar su solicitud sí se puede). Sin esto la baja no tenía efecto: la persona volvía a unirse y, como sus pronósticos se conservan, recuperaba sus puntos. Abandonar por cuenta propia (`/me`) no expulsa. No hay endpoint de readmisión: hoy se hace borrando la fila a mano.
+- **Un torneo sin partidos se puede finalizar** (decisión del usuario). Al no quedar partidos pendientes, `finalizar` lo permite aunque nunca se haya jugado nada.
+- **`lockTournament` siempre se chequea:** devuelve `false` si el torneo no existe y ahora se traduce a `TournamentNotFoundError` en todos los caminos.
+- **Migración:** el CHECK de `estado` se agrega `NOT VALID` y se valida aparte; crea `torneo_expulsiones` y rechaza las solicitudes pendientes de torneos ya finalizados. Sigue siendo idempotente.
+- **Lint:** `sprody/tournament-write-requires-lock` y `sprody/lock-result-checked` (ver `lint/README.md`).

@@ -18,6 +18,7 @@ import {
   TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
 import { recalcPlaces } from './standings-writer.js';
+import { lockTournament } from './tournament-lock.js';
 import { ConnectionManager } from '../database/connectionManager.js';
 import { containsPattern } from './sql-like.js';
 import {
@@ -135,13 +136,20 @@ export class PgTournamentRepository extends TournamentRepository {
     return this.findOne(SELECT_BY_INVITATION_TOKEN, token);
   }
 
+  /** Bajo el lock del torneo: lockTournament rechaza un torneo finalizado. */
   async setInvitationToken(tournamentId: UUID, token: string): Promise<void> {
-    await this.db.query(
-      'UPDATE torneos SET token_invitacion = $2 WHERE id = $1',
-      [tournamentId, token],
-    );
+    await this.db.withTransaction(async (client) => {
+      if (!(await lockTournament(client, tournamentId))) throw new TournamentNotFoundError();
+      await client.query('UPDATE torneos SET token_invitacion = $2 WHERE id = $1', [
+        tournamentId,
+        token,
+      ]);
+    });
   }
 
+  // El torneo se está creando en esta transacción: no hay otra escritura con la que competir ni
+  // estado finalizado posible, así que no necesita lockTournament.
+  /* oxlint-disable sprody/tournament-write-requires-lock */
   async create(t: Tournament): Promise<void> {
     await this.db.withTransaction(async (client) => {
       await client.query(
@@ -180,6 +188,8 @@ export class PgTournamentRepository extends TournamentRepository {
       );
     });
   }
+
+  /* oxlint-enable sprody/tournament-write-requires-lock */
 
   async update(
     t: Tournament,
@@ -256,7 +266,7 @@ export class PgTournamentRepository extends TournamentRepository {
     });
   }
 
-  async finish(tournamentId: UUID): Promise<void> {
+  async finish(tournamentId: UUID, resolverId: UUID): Promise<void> {
     await this.db.withTransaction(async (client) => {
       const current = await client.query<{ estado: string }>(
         'SELECT estado FROM torneos WHERE id = $1 FOR NO KEY UPDATE',
@@ -274,6 +284,12 @@ export class PgTournamentRepository extends TournamentRepository {
       await client.query(
         `UPDATE torneos SET estado = 'finalizado', updated_at = now() WHERE id = $1`,
         [tournamentId],
+      );
+      // Las solicitudes pendientes no podrían resolverse nunca: quedan rechazadas.
+      await client.query(
+        `UPDATE torneo_solicitudes SET estado = 'rechazada', resuelta_en = now(), resuelta_por = $2
+         WHERE torneo_id = $1 AND estado = 'pendiente'`,
+        [tournamentId, resolverId],
       );
     });
   }

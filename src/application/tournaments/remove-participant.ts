@@ -11,8 +11,9 @@ import { assertIsOrganizer, type TournamentActor } from './tournament-access.js'
 
 /**
  * Baja de un participante por el organizador o SADMIN (un supervisor no alcanza: cambia el
- * ranking y los premios). Al organizador no se lo da de baja. Sus pronósticos se conservan y,
- * si vuelve a entrar, recupera sus puntos. Los puestos de los demás se recalculan.
+ * ranking y los premios). Al organizador no se lo da de baja. Es una expulsión: queda registrada
+ * y esa persona no puede volver a unirse (si pudiera, recuperaría sus puntos porque los
+ * pronósticos se conservan, y la baja no tendría efecto). Los puestos de los demás se recalculan.
  */
 export class RemoveParticipant {
   constructor(
@@ -28,6 +29,7 @@ export class RemoveParticipant {
     if (tournament.isFinished) throw new TournamentFinishedError();
     const removed = await this.participants.remove(tournamentId, userId, {
       onlyBeforeFirstPlayedMatch: false,
+      expelledBy: actor.userId,
     });
     if (!removed) throw new ParticipantNotFoundError();
   }
@@ -35,7 +37,8 @@ export class RemoveParticipant {
 
 /**
  * Abandono del torneo por el propio jugador: solo antes del primer partido jugado (para que nadie
- * se vaya al ver que va perdiendo). El organizador no puede abandonar su torneo.
+ * se vaya al ver que va perdiendo). El organizador no puede abandonar su torneo. No es una
+ * expulsión: puede volver a unirse.
  */
 export class LeaveTournament {
   constructor(
@@ -52,6 +55,7 @@ export class LeaveTournament {
     if (tournament.isFinished) throw new TournamentFinishedError();
     const removed = await this.participants.remove(tournamentId, actor.userId, {
       onlyBeforeFirstPlayedMatch: true,
+      expelledBy: null,
     });
     if (!removed) throw new ParticipantNotFoundError();
   }

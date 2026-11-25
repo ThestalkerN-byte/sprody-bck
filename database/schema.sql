@@ -26,6 +26,7 @@ DROP TABLE IF EXISTS partidos CASCADE;
 DROP TABLE IF EXISTS rondas CASCADE;
 DROP TABLE IF EXISTS torneo_solicitudes CASCADE;
 DROP TABLE IF EXISTS torneo_favoritos CASCADE;
+DROP TABLE IF EXISTS torneo_expulsiones CASCADE;
 DROP TABLE IF EXISTS torneo_participantes CASCADE;
 DROP TABLE IF EXISTS torneo_supervisores CASCADE;
 DROP TABLE IF EXISTS torneo_equipos CASCADE;
@@ -310,6 +311,19 @@ COMMENT ON TABLE torneo_participantes IS 'Usuarios que juegan un torneo, por alt
 CREATE INDEX torneo_participantes_usuario_id_idx ON torneo_participantes (usuario_id);
 -- Listado del backoffice: participantes de un torneo, del ingreso mas reciente al mas viejo.
 CREATE INDEX torneo_participantes_torneo_fecha_idx ON torneo_participantes (torneo_id, fecha_alta DESC, usuario_id);
+
+CREATE TABLE torneo_expulsiones (
+  torneo_id uuid NOT NULL,
+  usuario_id uuid NOT NULL,
+  expulsado_por uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT torneo_expulsiones_pk PRIMARY KEY (torneo_id, usuario_id),
+  CONSTRAINT torneo_expulsiones_torneo_id_fk FOREIGN KEY (torneo_id) REFERENCES torneos (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_expulsiones_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
+  CONSTRAINT torneo_expulsiones_expulsado_por_fk FOREIGN KEY (expulsado_por) REFERENCES usuarios (id) ON DELETE RESTRICT
+);
+
+COMMENT ON TABLE torneo_expulsiones IS 'Bajas hechas por el organizador o un superadmin. Quien figura aca no puede volver a unirse al torneo (ni por alta directa ni por solicitud). Abandonar por cuenta propia no deja fila.';
 
 CREATE TABLE torneo_favoritos (
   torneo_id uuid NOT NULL,

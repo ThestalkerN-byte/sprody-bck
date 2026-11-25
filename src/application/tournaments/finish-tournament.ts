@@ -4,8 +4,10 @@ import { TournamentNotFoundError } from './errors.js';
 import { assertIsOrganizer, type TournamentActor } from './tournament-access.js';
 
 /**
- * Cierra el torneo (organizador o SADMIN). Exige que no queden partidos pendientes. Es
- * definitivo: después no se admiten altas, bajas, pronósticos, resultados ni ediciones.
+ * Cierra el torneo (organizador o SADMIN). Exige que no queden partidos pendientes; un torneo sin
+ * partidos se puede finalizar igual (decisión de producto). Es definitivo: después no se admiten
+ * altas, bajas, solicitudes, supervisores, invitaciones, pronósticos, resultados ni ediciones. Las
+ * solicitudes pendientes quedan rechazadas en la misma transacción.
  */
 export class FinishTournament {
   constructor(private readonly tournaments: TournamentRepository) {}
@@ -14,6 +16,6 @@ export class FinishTournament {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
     assertIsOrganizer(actor, tournament);
-    await this.tournaments.finish(tournamentId);
+    await this.tournaments.finish(tournamentId, actor.userId);
   }
 }

@@ -1,7 +1,11 @@
 import { UUID } from 'crypto';
 import { TokenIssuer } from '../../domain/auth/token-issuer.js';
 import { TournamentRepository } from '../../domain/tournament-join-request/tournament.repository.js';
-import { TournamentNotFoundError, TournamentNotPrivateError } from './errors.js';
+import {
+  TournamentFinishedError,
+  TournamentNotFoundError,
+  TournamentNotPrivateError,
+} from './errors.js';
 import { assertIsOrganizer, type TournamentActor } from './tournament-access.js';
 
 /** Genera (o reemplaza) el link de invitación; solo organizador o SADMIN. */
@@ -15,6 +19,7 @@ export class GenerateInvitationLink {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
     assertIsOrganizer(actor, tournament);
+    if (tournament.isFinished) throw new TournamentFinishedError();
     if (tournament.visibility !== 'privado') throw new TournamentNotPrivateError();
 
     const { token } = this.tokens.createOpaqueToken();

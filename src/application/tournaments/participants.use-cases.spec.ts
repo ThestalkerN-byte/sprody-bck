@@ -100,15 +100,26 @@ describe('RemoveParticipant y LeaveTournament', () => {
     await expect(remove.execute(org, t.id, jugador.userId)).rejects.toBeInstanceOf(ParticipantNotFoundError);
   });
 
-  it('baja: organizador y SADMIN pueden, sin la restricción del primer partido', async () => {
+  it('baja: organizador y SADMIN pueden, sin la restricción del primer partido, y queda como expulsión', async () => {
     await remove.execute(org, t.id, jugador.userId);
+    expect(participants.remove).toHaveBeenCalledWith(t.id, jugador.userId, {
+      onlyBeforeFirstPlayedMatch: false,
+      expelledBy: org.userId,
+    });
     await remove.execute(sadmin, t.id, jugador.userId);
-    expect(participants.remove).toHaveBeenCalledWith(t.id, jugador.userId, { onlyBeforeFirstPlayedMatch: false });
+    expect(participants.remove).toHaveBeenCalledWith(t.id, jugador.userId, {
+      onlyBeforeFirstPlayedMatch: false,
+      expelledBy: sadmin.userId,
+    });
   });
 
   it('abandono: usa el usuario del token, solo antes del primer partido; el organizador no puede', async () => {
     await leave.execute(jugador, t.id);
-    expect(participants.remove).toHaveBeenCalledWith(t.id, jugador.userId, { onlyBeforeFirstPlayedMatch: true });
+    // El abandono propio no es una expulsión: puede volver a unirse.
+    expect(participants.remove).toHaveBeenCalledWith(t.id, jugador.userId, {
+      onlyBeforeFirstPlayedMatch: true,
+      expelledBy: null,
+    });
     await expect(leave.execute(org, t.id)).rejects.toBeInstanceOf(CannotRemoveOrganizerError);
     participants.remove.mockResolvedValue(false);
     await expect(leave.execute(jugador, t.id)).rejects.toBeInstanceOf(ParticipantNotFoundError);

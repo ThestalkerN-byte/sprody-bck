@@ -39,3 +39,26 @@ El sistema SHALL permitir al organizador o a SADMIN finalizar un torneo sin part
 #### Scenario: escritura en un torneo finalizado
 - **WHEN** alguien carga un resultado en un torneo finalizado
 - **THEN** responde 409
+
+### Requirement: La baja es una expulsión
+
+La baja de un participante hecha por el organizador o un SADMIN SHALL quedar registrada como expulsión, y esa persona SHALL NOT poder volver a unirse al torneo.
+
+#### Scenario: Expulsado intenta volver
+- **GIVEN** un jugador dado de baja por el organizador
+- **WHEN** intenta unirse de nuevo, pedir el ingreso o se acepta una solicitud suya
+- **THEN** la respuesta es 409 y no vuelve a participar
+
+#### Scenario: Abandono propio
+- **GIVEN** un jugador que abandonó el torneo por su cuenta antes del primer partido jugado
+- **WHEN** vuelve a unirse
+- **THEN** ingresa normalmente
+
+### Requirement: Finalizar cierra todas las escrituras
+
+Con el torneo finalizado, toda escritura sobre él SHALL responder 409, incluidas asignar o quitar supervisores, generar el link de invitación y crear o resolver solicitudes. Al finalizar, las solicitudes pendientes SHALL quedar rechazadas.
+
+#### Scenario: Solicitudes pendientes al finalizar
+- **GIVEN** un torneo privado con solicitudes pendientes y sin partidos pendientes
+- **WHEN** el organizador lo finaliza
+- **THEN** todas las solicitudes pendientes quedan rechazadas, resueltas por el organizador

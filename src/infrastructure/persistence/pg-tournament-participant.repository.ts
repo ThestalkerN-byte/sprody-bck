@@ -8,11 +8,25 @@ import {
 } from '../../domain/tournament-join-request/tournament-participant.repository.js';
 import {
   CannotLeaveStartedTournamentError,
+  ParticipantExpelledError,
   TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
 import { ConnectionManager } from '../database/connectionManager.js';
 import { recalcPlaces, syncParticipantStanding } from './standings-writer.js';
-import { lockTournament } from './tournament-lock.js';
+import { lockTournament, type Queryable } from './tournament-lock.js';
+
+/** Lanza ParticipantExpelledError si el usuario fue expulsado del torneo. Llamar bajo lockTournament. */
+export async function assertNotExpelled(
+  client: Queryable,
+  tournamentId: string,
+  userId: string,
+): Promise<void> {
+  const expelled = await client.query(
+    'SELECT 1 FROM torneo_expulsiones WHERE torneo_id = $1 AND usuario_id = $2',
+    [tournamentId, userId],
+  );
+  if (expelled.rows.length > 0) throw new ParticipantExpelledError();
+}
 
 @Injectable()
 export class PgTournamentParticipantRepository extends TournamentParticipantRepository {
@@ -33,6 +47,7 @@ export class PgTournamentParticipantRepository extends TournamentParticipantRepo
     const row = toTournamentParticipantModel(participant);
     await this.db.withTransaction(async (client) => {
       if (!(await lockTournament(client, row.torneo_id))) throw new TournamentNotFoundError();
+      await assertNotExpelled(client, row.torneo_id, row.usuario_id);
       const inserted = await client.query(
         `INSERT INTO torneo_participantes (torneo_id, usuario_id, fecha_alta)
          VALUES ($1, $2, $3)
@@ -49,7 +64,8 @@ export class PgTournamentParticipantRepository extends TournamentParticipantRepo
   /**
    * Baja en una transacción con el torneo bloqueado (primer lock; lockTournament rechaza un
    * torneo finalizado). El trigger `fn_borrar_posicion_al_salir` borra su fila de `posiciones`;
-   * acá se recalculan puesto y premio de los demás. Los pronósticos se conservan.
+   * acá se recalculan puesto y premio de los demás. Los pronósticos se conservan. Con
+   * `expelledBy` la baja queda registrada en `torneo_expulsiones` (no puede volver a unirse).
    */
   async remove(
     tournamentId: UUID,
@@ -72,6 +88,14 @@ export class PgTournamentParticipantRepository extends TournamentParticipantRepo
         [tournamentId, userId],
       );
       if (deleted.rows.length === 0) return false;
+      if (options.expelledBy) {
+        await client.query(
+          `INSERT INTO torneo_expulsiones (torneo_id, usuario_id, expulsado_por)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (torneo_id, usuario_id) DO NOTHING`,
+          [tournamentId, userId, options.expelledBy],
+        );
+      }
       await recalcPlaces(client, tournamentId);
       return true;
     });

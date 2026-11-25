@@ -10,7 +10,8 @@
 
 ## Pendientes que quedan
 
-- **Auditoría de bajas** (D6 de participantes): no se guarda quién dio de baja a un participante ni cuándo. Si hace falta, agregar una tabla de historial.
+- **Auditoría de bajas** (D6 de participantes): la baja hecha por el organizador o SADMIN queda en `torneo_expulsiones` (quién y cuándo), pero el abandono propio no deja registro y no hay historial de readmisiones.
+- **Readmitir a un expulsado:** no hay endpoint. Hoy se hace borrando su fila de `torneo_expulsiones` a mano.
 - **Borrar un torneo con partidos falla:** `torneo_equipos` -> `partidos` es `ON DELETE RESTRICT` y el `CASCADE` desde `torneos` no garantiza el orden. Hoy no hay endpoint de borrado; si se agrega, hay que borrar primero los partidos.
 - **Quitar el rol JUGADOR a un participante con pronósticos** bloquea la carga de resultados de sus partidos: el trigger de `pronosticos` rechaza actualizar sus puntos y toda la carga se revierte. Hay que decidir si el trigger valida solo en `INSERT`, o si se impide quitar el rol mientras participe.
 - **Ver los pronósticos de otros después del cierre** (opcional en el spec): no se implementó. Hoy ningún endpoint devuelve pronósticos ajenos.

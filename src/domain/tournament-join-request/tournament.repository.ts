@@ -32,10 +32,12 @@ export abstract class TournamentRepository {
   ): Promise<void>;
   abstract usage(tournamentId: UUID): Promise<TournamentUsage>;
   /**
-   * Pasa el torneo a 'finalizado' (definitivo), bajo el lock del torneo. Lanza
-   * TournamentNotFoundError, TournamentAlreadyFinishedError o TournamentHasPendingMatchesError.
+   * Pasa el torneo a 'finalizado' (definitivo), bajo el lock del torneo. En la misma transacción
+   * rechaza las solicitudes de ingreso pendientes (resueltas por `resolverId`). Un torneo sin
+   * partidos también se puede finalizar (decisión de producto). Lanza TournamentNotFoundError,
+   * TournamentAlreadyFinishedError o TournamentHasPendingMatchesError.
    */
-  abstract finish(tournamentId: UUID): Promise<void>;
+  abstract finish(tournamentId: UUID, resolverId: UUID): Promise<void>;
   /** Listado paginado para la grilla, ordenado por creación (más nuevo primero). */
   abstract search(
     criteria: TournamentSearchCriteria,

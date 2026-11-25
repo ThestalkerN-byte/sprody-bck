@@ -233,3 +233,13 @@ export class TournamentHasPendingMatchesError extends TournamentApplicationError
     super('No se puede finalizar el torneo: todavía tiene partidos pendientes');
   }
 }
+
+/**
+ * La baja hecha por el organizador o SADMIN es una expulsión: esa persona no puede volver a
+ * unirse, ni por alta directa ni por solicitud. Abandonar por cuenta propia no expulsa.
+ */
+export class ParticipantExpelledError extends TournamentApplicationError {
+  constructor() {
+    super('Fuiste dado de baja de este torneo y no podés volver a unirte');
+  }
+}

@@ -110,7 +110,9 @@ export class ParticipantesController {
     description:
       'Saca a un participante del torneo. Solo el organizador o SADMIN (un supervisor no puede: 403). ' +
       'Al organizador no se lo puede dar de baja (409). Responde 404 si el usuario no participaba y 409 si el torneo está finalizado. ' +
-      'Sus pronósticos se conservan y se recalculan los puestos y premios de los demás.',
+      'Es una expulsión: queda registrada y esa persona no puede volver a unirse, ni por alta directa ni por solicitud (409). ' +
+      'Sus pronósticos se conservan y se recalculan los puestos y premios de los demás. ' +
+      'Abandonar por cuenta propia (`DELETE .../participantes/me`) no es una expulsión.',
   })
   @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
   @ApiParam({ name: 'usuarioId', format: 'uuid', description: 'Usuario a dar de baja' })
@@ -133,7 +135,9 @@ export class ParticipantesController {
     description:
       'Marca el torneo como finalizado. Solo el organizador o SADMIN (si no, 403). ' +
       'Exige que no queden partidos pendientes (409) y responde 409 si ya estaba finalizado. ' +
-      'Es definitivo: después no se admiten altas, solicitudes, bajas, pronósticos, resultados, cambios de fixture ni ediciones (409).',
+      'Las solicitudes de ingreso pendientes quedan rechazadas en la misma operación. ' +
+      'Un torneo sin partidos también se puede finalizar. ' +
+      'Es definitivo: después no se admiten altas, solicitudes, bajas, supervisores, links de invitación, pronósticos, resultados, cambios de fixture ni ediciones (409).',
   })
   @ApiParam({ name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' })
   @ApiNoContentResponse({ description: 'Torneo finalizado (sin contenido)' })

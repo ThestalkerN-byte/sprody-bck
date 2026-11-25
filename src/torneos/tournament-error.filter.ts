@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, ExceptionFilter } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   AlreadyParticipantError,
+  ParticipantExpelledError,
   CannotLeaveStartedTournamentError,
   CannotRemoveOrganizerError,
   ParticipantNotFoundError,
@@ -99,7 +100,8 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof CannotLeaveStartedTournamentError ||
     error instanceof TournamentFinishedError ||
     error instanceof TournamentAlreadyFinishedError ||
-    error instanceof TournamentHasPendingMatchesError
+    error instanceof TournamentHasPendingMatchesError ||
+    error instanceof ParticipantExpelledError
   ) {
     return [409, 'Conflict'];
   }

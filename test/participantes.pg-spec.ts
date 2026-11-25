@@ -6,6 +6,7 @@ import {
   CannotRemoveOrganizerError,
   NotAllowedToManageTournamentError,
   NotTournamentOrganizerError,
+  ParticipantExpelledError,
   ParticipantNotFoundError,
   TournamentAlreadyFinishedError,
   TournamentFinishedError,
@@ -176,7 +177,10 @@ describe.skipIf(!url)('Participantes contra Postgres', () => {
     expect(kept.rows).toHaveLength(1);
     await compareWithLive(t);
 
-    // Reingreso: recupera sus puntos y su puesto.
+    // La baja es una expulsión: no puede volver a unirse.
+    await expect(join(t, a)).rejects.toBeInstanceOf(ParticipantExpelledError);
+    // Si se lo readmite (hoy solo a mano en la base), recupera sus puntos y su puesto.
+    await pg.pool.query('DELETE FROM torneo_expulsiones WHERE torneo_id = $1 AND usuario_id = $2', [t, a]);
     await join(t, a);
     expect(await prizes(t)).toEqual({ [a]: [1, true], [b]: [2, false], [c]: [3, false] });
     await compareWithLive(t);
