@@ -3,6 +3,11 @@ import type { Response } from 'express';
 import {
   AlreadyParticipantError,
   DuplicateTeamError,
+  NotAllowedToPredictForOthersError,
+  NotTournamentParticipantError,
+  PredictionClosedError,
+  PredictionRejectedError,
+  ResultNotAllowedError,
   MatchNotEditableError,
   MatchNotFoundError,
   NotAllowedToViewTournamentError,
@@ -63,6 +68,9 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof NotAllowedToListAllTournamentsError ||
     error instanceof NotAllowedToViewStandingsError ||
     error instanceof NotAllowedToViewTournamentError ||
+    error instanceof NotTournamentParticipantError ||
+    error instanceof NotAllowedToPredictForOthersError ||
+    error instanceof PredictionRejectedError ||
     error instanceof NotTournamentOrganizerError
   ) {
     return [403, 'Forbidden'];
@@ -77,7 +85,9 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof OrganizerCannotBeSupervisorError ||
     error instanceof DuplicateTeamError ||
     error instanceof TeamAlreadyPlaysInRoundError ||
-    error instanceof MatchNotEditableError
+    error instanceof MatchNotEditableError ||
+    error instanceof PredictionClosedError ||
+    error instanceof ResultNotAllowedError
   ) {
     return [409, 'Conflict'];
   }
@@ -86,6 +96,8 @@ function translate(error: TournamentApplicationError): [number, string] {
 
 /** Detalle por partido de una operación masiva (todo o nada), si lo hay. */
 function detailsOf(error: TournamentApplicationError): MatchIssue[] | undefined {
-  if (error instanceof MatchNotFoundError) return error.details;
+  if (error instanceof MatchNotFoundError || error instanceof PredictionClosedError) {
+    return error.details;
+  }
   return undefined;
 }

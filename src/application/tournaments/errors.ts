@@ -56,6 +56,9 @@ export class InvitationLinkNotFoundError extends TournamentApplicationError {
   }
 }
 
+export const PRIZE_LOCKED_MESSAGE =
+  'No se pueden cambiar los puestos con premio: el torneo ya tiene partidos jugados';
+
 export class TournamentLockedError extends TournamentApplicationError {
   constructor(message: string) {
     super(message);
@@ -155,5 +158,36 @@ export class TeamAlreadyPlaysInRoundError extends TournamentApplicationError {
 export class MatchNotEditableError extends TournamentApplicationError {
   constructor(message: string) {
     super(message);
+  }
+}
+
+export class NotTournamentParticipantError extends TournamentApplicationError {
+  constructor() {
+    super('El jugador no participa de este torneo');
+  }
+}
+
+export class NotAllowedToPredictForOthersError extends TournamentApplicationError {
+  constructor() {
+    super('Solo un supervisor de este torneo puede cargar pronósticos de otro jugador');
+  }
+}
+
+/** La base rechazó el pronóstico (por ejemplo, el jugador no tiene el rol JUGADOR). */
+export class PredictionRejectedError extends TournamentApplicationError {
+  constructor() {
+    super('El jugador no puede pronosticar en este torneo');
+  }
+}
+
+export class PredictionClosedError extends TournamentApplicationError {
+  constructor(readonly details?: MatchIssue[]) {
+    super('Los pronósticos de este partido ya cerraron');
+  }
+}
+
+export class ResultNotAllowedError extends TournamentApplicationError {
+  constructor() {
+    super('No se puede cargar el resultado antes de que empiece el partido');
   }
 }

@@ -372,9 +372,12 @@ CREATE TABLE partidos (
   marcador_local integer,
   marcador_visitante integer,
   estado varchar(20) NOT NULL DEFAULT 'pendiente',
+  resultado_cargado_por uuid,
+  resultado_cargado_en timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT partidos_ronda_id_fk FOREIGN KEY (ronda_id) REFERENCES rondas (id) ON DELETE CASCADE,
+  CONSTRAINT partidos_resultado_cargado_por_fk FOREIGN KEY (resultado_cargado_por) REFERENCES usuarios (id) ON DELETE SET NULL,
   CONSTRAINT partidos_local_id_fk FOREIGN KEY (torneo_equipo_local_id) REFERENCES torneo_equipos (id) ON DELETE RESTRICT,
   CONSTRAINT partidos_visitante_id_fk FOREIGN KEY (torneo_equipo_visitante_id) REFERENCES torneo_equipos (id) ON DELETE RESTRICT,
   CONSTRAINT partidos_equipos_distintos_ck CHECK (torneo_equipo_local_id <> torneo_equipo_visitante_id),
@@ -396,10 +399,13 @@ CREATE TABLE partidos (
 );
 
 COMMENT ON TABLE partidos IS 'Partido de una ronda entre dos equipos del mismo torneo.';
+COMMENT ON COLUMN partidos.resultado_cargado_por IS 'Auditoria: quien cargo o corrigio el resultado por ultima vez.';
+COMMENT ON COLUMN partidos.resultado_cargado_en IS 'Auditoria: cuando se cargo o corrigio el resultado por ultima vez.';
 
 CREATE INDEX partidos_ronda_id_idx ON partidos (ronda_id);
 CREATE INDEX partidos_local_id_idx ON partidos (torneo_equipo_local_id);
 CREATE INDEX partidos_visitante_id_idx ON partidos (torneo_equipo_visitante_id);
+CREATE INDEX partidos_resultado_cargado_por_idx ON partidos (resultado_cargado_por);
 
 CREATE TABLE pronosticos (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -433,6 +439,9 @@ CREATE TABLE posiciones (
   usuario_id uuid NOT NULL,
   puntos integer NOT NULL DEFAULT 0,
   aciertos integer NOT NULL DEFAULT 0,
+  aciertos_ganador integer NOT NULL DEFAULT 0,
+  pronosticos_evaluados integer NOT NULL DEFAULT 0,
+  primer_pronostico timestamptz,
   puesto integer,
   recibe_premio boolean NOT NULL DEFAULT false,
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -441,14 +450,20 @@ CREATE TABLE posiciones (
   CONSTRAINT posiciones_usuario_id_fk FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
   CONSTRAINT posiciones_puntos_ck CHECK (puntos >= 0),
   CONSTRAINT posiciones_aciertos_ck CHECK (aciertos >= 0),
+  CONSTRAINT posiciones_aciertos_ganador_ck CHECK (aciertos_ganador >= 0),
+  CONSTRAINT posiciones_pronosticos_evaluados_ck CHECK (pronosticos_evaluados >= 0),
   CONSTRAINT posiciones_puesto_ck CHECK (puesto IS NULL OR puesto >= 1)
 );
 
-COMMENT ON TABLE posiciones IS 'Tabla de posiciones del torneo. Se recalcula al cargar el resultado de un partido.';
+COMMENT ON TABLE posiciones IS 'Tabla de posiciones del torneo: una fila por participante. Los totales se recalculan al cargar el resultado de un partido; el puesto tambien al sumarse un participante y al cargar su primer pronostico.';
 COMMENT ON COLUMN posiciones.aciertos IS 'Aciertos de resultado exacto. Segundo criterio de desempate.';
+COMMENT ON COLUMN posiciones.aciertos_ganador IS 'Pronosticos que acertaron ganador o empate (incluye los exactos).';
+COMMENT ON COLUMN posiciones.pronosticos_evaluados IS 'Pronosticos de partidos ya jugados.';
+COMMENT ON COLUMN posiciones.primer_pronostico IS 'Primer pronostico cargado en el torneo. Tercer criterio de desempate.';
 COMMENT ON COLUMN posiciones.recibe_premio IS 'True si el puesto esta dentro de puestos_con_premio del torneo.';
 
 CREATE INDEX posiciones_usuario_id_idx ON posiciones (usuario_id);
+CREATE INDEX posiciones_torneo_puesto_idx ON posiciones (torneo_id, puesto);
 
 -- ---------------------------------------------------------------------------
 -- Reglas que cruzan tablas

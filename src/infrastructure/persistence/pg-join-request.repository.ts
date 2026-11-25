@@ -11,6 +11,8 @@ import {
 import { JoinRequestAlreadyPendingError } from '../../application/tournaments/errors.js';
 import { ConnectionManager } from '../database/connectionManager.js';
 import { isUniqueViolation } from './pg-errors.js';
+import { syncParticipantStanding } from './standings-writer.js';
+import { lockTournament } from './tournament-lock.js';
 
 const COLUMNS = `id, torneo_id, usuario_id, estado, solicitada_en, resuelta_en, resuelta_por`;
 
@@ -82,6 +84,13 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
     now: Date,
   ): Promise<TournamentJoinRequest | null> {
     return this.db.withTransaction(async (client) => {
+      // El lock del torneo va primero (mismo orden que pronósticos y resultados).
+      const target = await client.query<{ torneo_id: UUID }>(
+        'SELECT torneo_id FROM torneo_solicitudes WHERE id = $1',
+        [requestId],
+      );
+      if (!target.rows[0]) return null;
+      await lockTournament(client, target.rows[0].torneo_id);
       const result = await client.query<TournamentJoinRequestModel>(
         // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
         `UPDATE torneo_solicitudes
@@ -93,12 +102,16 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
       const row = result.rows[0];
       if (!row) return null;
       if (status === 'aceptada') {
-        await client.query(
+        const inserted = await client.query(
           `INSERT INTO torneo_participantes (torneo_id, usuario_id, fecha_alta)
            VALUES ($1, $2, $3)
-           ON CONFLICT (torneo_id, usuario_id) DO NOTHING`,
+           ON CONFLICT (torneo_id, usuario_id) DO NOTHING
+           RETURNING usuario_id`,
           [row.torneo_id, row.usuario_id, now],
         );
+        if (inserted.rows.length > 0) {
+          await syncParticipantStanding(client, row.torneo_id, row.usuario_id);
+        }
       }
       return toTournamentJoinRequest(row);
     });

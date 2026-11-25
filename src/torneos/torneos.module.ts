@@ -39,6 +39,14 @@ import { ListTournamentTeams } from '../application/tournaments/list-tournament-
 import { CreateMatch } from '../application/tournaments/create-match.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
 import { ListMatches } from '../application/tournaments/list-matches.js';
+import { PredictionRepository } from '../domain/prediction/prediction.repository.js';
+import { MatchResultRepository } from '../domain/match/match-result.repository.js';
+import { PgPredictionRepository } from '../infrastructure/persistence/pg-prediction.repository.js';
+import { PgMatchResultRepository } from '../infrastructure/persistence/pg-match-result.repository.js';
+import { UpsertPrediction } from '../application/tournaments/upsert-prediction.js';
+import { UpsertPredictionsBulk } from '../application/tournaments/upsert-predictions-bulk.js';
+import { ListMyPredictions } from '../application/tournaments/list-my-predictions.js';
+import { RecordMatchResult } from '../application/tournaments/record-match-result.js';
 
 @Module({
   // El ThrottlerGuard no es global: se aplica con @UseGuards en las rutas públicas y en las escrituras de fixture/pronósticos.
@@ -54,6 +62,50 @@ import { ListMatches } from '../application/tournaments/list-matches.js';
     { provide: TournamentCatalog, useClass: PgTournamentCatalog },
     { provide: StandingRepository, useClass: PgStandingRepository },
     { provide: FixtureRepository, useClass: PgFixtureRepository },
+    { provide: PredictionRepository, useClass: PgPredictionRepository },
+    { provide: MatchResultRepository, useClass: PgMatchResultRepository },
+    {
+      provide: UpsertPrediction,
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+        p: TournamentParticipantRepository,
+        r: PredictionRepository,
+      ) => new UpsertPrediction(t, s, p, r),
+      inject: [
+        TournamentRepository,
+        TournamentSupervisorRepository,
+        TournamentParticipantRepository,
+        PredictionRepository,
+      ],
+    },
+    {
+      provide: UpsertPredictionsBulk,
+      useFactory: (
+        t: TournamentRepository,
+        p: TournamentParticipantRepository,
+        r: PredictionRepository,
+      ) => new UpsertPredictionsBulk(t, p, r),
+      inject: [TournamentRepository, TournamentParticipantRepository, PredictionRepository],
+    },
+    {
+      provide: ListMyPredictions,
+      useFactory: (
+        t: TournamentRepository,
+        p: TournamentParticipantRepository,
+        r: PredictionRepository,
+      ) => new ListMyPredictions(t, p, r),
+      inject: [TournamentRepository, TournamentParticipantRepository, PredictionRepository],
+    },
+    {
+      provide: RecordMatchResult,
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+        r: MatchResultRepository,
+      ) => new RecordMatchResult(t, s, r),
+      inject: [TournamentRepository, TournamentSupervisorRepository, MatchResultRepository],
+    },
     {
       provide: AddTournamentTeam,
       useFactory: (

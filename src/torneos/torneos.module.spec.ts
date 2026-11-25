@@ -19,6 +19,10 @@ import { ListTournamentTeams } from '../application/tournaments/list-tournament-
 import { CreateMatch } from '../application/tournaments/create-match.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
 import { ListMatches } from '../application/tournaments/list-matches.js';
+import { UpsertPrediction } from '../application/tournaments/upsert-prediction.js';
+import { UpsertPredictionsBulk } from '../application/tournaments/upsert-predictions-bulk.js';
+import { ListMyPredictions } from '../application/tournaments/list-my-predictions.js';
+import { RecordMatchResult } from '../application/tournaments/record-match-result.js';
 
 describe('TorneosModule', () => {
   it('resuelve la inyección de dependencias del controller y los casos de uso', async () => {
@@ -48,5 +52,9 @@ describe('TorneosModule', () => {
     expect(module.get(CreateMatch)).toBeInstanceOf(CreateMatch);
     expect(module.get(UpdateMatch)).toBeInstanceOf(UpdateMatch);
     expect(module.get(ListMatches)).toBeInstanceOf(ListMatches);
+    expect(module.get(UpsertPrediction)).toBeInstanceOf(UpsertPrediction);
+    expect(module.get(UpsertPredictionsBulk)).toBeInstanceOf(UpsertPredictionsBulk);
+    expect(module.get(ListMyPredictions)).toBeInstanceOf(ListMyPredictions);
+    expect(module.get(RecordMatchResult)).toBeInstanceOf(RecordMatchResult);
   });
 });

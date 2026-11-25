@@ -23,7 +23,7 @@ function tournament(visibility: 'publico' | 'privado') {
   );
 }
 
-describe('Fixture: GET /torneos/:id/partidos y /equipos (e2e)', () => {
+describe('Fixture y pronósticos (e2e)', () => {
   let app: INestApplication;
   const findById = vi.fn();
   const roundFixture = vi.fn();
@@ -95,6 +95,22 @@ describe('Fixture: GET /torneos/:id/partidos y /equipos (e2e)', () => {
     await request(app.getHttpServer()).get(`/torneos/${T}/partidos?jornada=0`).expect(400);
     roundFixture.mockResolvedValue(null);
     await request(app.getHttpServer()).get(`/torneos/${T}/partidos?jornada=7`).expect(404);
+  });
+
+  it('pronosticar, mis pronósticos y cargar resultado sin sesión: 401', async () => {
+    await request(app.getHttpServer())
+      .put(`/torneos/${T}/partidos/${M}/pronostico`)
+      .send({ marcadorLocal: 1, marcadorVisitante: 0 })
+      .expect(401);
+    await request(app.getHttpServer())
+      .put(`/torneos/${T}/pronosticos`)
+      .send({ pronosticos: [{ partidoId: M, marcadorLocal: 1, marcadorVisitante: 0 }] })
+      .expect(401);
+    await request(app.getHttpServer()).get(`/torneos/${T}/pronosticos/mios`).expect(401);
+    await request(app.getHttpServer())
+      .patch(`/torneos/${T}/partidos/${M}/resultado`)
+      .send({ marcadorLocal: 1, marcadorVisitante: 0 })
+      .expect(401);
   });
 
   it('crear equipo o partido sin sesión: 401', async () => {
