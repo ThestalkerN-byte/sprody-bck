@@ -11,7 +11,7 @@ import { PgTournamentParticipantRepository } from '../src/infrastructure/persist
 import { PgTournamentRepository } from '../src/infrastructure/persistence/pg-tournament.repository.js';
 import { PgTournamentSupervisorRepository } from '../src/infrastructure/persistence/pg-tournament-supervisor.repository.js';
 import { LIVE_RANKING_SQL } from './support/live-ranking.js';
-import { PgTestDb } from './support/pg-test-db.js';
+import { PgTestDb, withKickoff } from './support/pg-test-db.js';
 
 /**
  * Consistencia de la transición: el ranking que se lee de `posiciones` (escrito por la carga de
@@ -29,7 +29,7 @@ describe.skipIf(!url)('Consistencia: posiciones escritas vs. ranking en vivo', (
   const participants = new PgTournamentParticipantRepository(db);
   const fixture = new PgFixtureRepository(db);
   const upsert = new UpsertPrediction(tournaments, supervisors, participants, new PgPredictionRepository(db));
-  const record = new RecordMatchResult(tournaments, supervisors, new PgMatchResultRepository(db));
+  const record = withKickoff(pg, new RecordMatchResult(tournaments, supervisors, new PgMatchResultRepository(db)));
   const standings = new PgStandingRepository(db);
 
   let admin: UUID;

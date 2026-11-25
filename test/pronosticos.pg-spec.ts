@@ -18,7 +18,7 @@ import { PgPredictionRepository } from '../src/infrastructure/persistence/pg-pre
 import { PgTournamentParticipantRepository } from '../src/infrastructure/persistence/pg-tournament-participant.repository.js';
 import { PgTournamentRepository } from '../src/infrastructure/persistence/pg-tournament.repository.js';
 import { PgTournamentSupervisorRepository } from '../src/infrastructure/persistence/pg-tournament-supervisor.repository.js';
-import { PgTestDb } from './support/pg-test-db.js';
+import { PgTestDb, withKickoff } from './support/pg-test-db.js';
 
 /**
  * Pronósticos, carga de resultados y escritura de posiciones contra Postgres real, con los casos
@@ -39,7 +39,8 @@ describe.skipIf(!url)('Pronósticos y resultados contra Postgres', () => {
   const upsert = new UpsertPrediction(tournaments, supervisors, participants, predictions);
   const bulk = new UpsertPredictionsBulk(tournaments, participants, predictions);
   const mine = new ListMyPredictions(tournaments, participants, predictions);
-  const record = new RecordMatchResult(tournaments, supervisors, results);
+  const realRecord = new RecordMatchResult(tournaments, supervisors, results);
+  const record = withKickoff(pg, realRecord);
 
   let admin: UUID;
   const org = () => ({ userId: admin, roles: ['ADMIN'] });
@@ -109,10 +110,35 @@ describe.skipIf(!url)('Pronósticos y resultados contra Postgres', () => {
     const afterEdit = (await pg.pool.query('SELECT created_at FROM pronosticos WHERE id = $1', [first.id])).rows[0];
     expect(afterEdit.created_at).toEqual(before.created_at);
 
-    // Con 0 puntos, quien ya pronosticó queda adelante del que no (tercer criterio).
-    const s = await standings(t);
+    // Sin partidos jugados no se recalculan puestos (todos en 0): siguen empatados.
+    let s = await standings(t);
+    expect(s.get(a)?.puesto).toBe(1);
+    expect(s.get(b)?.puesto).toBe(1);
+
+    // Con un partido jugado, quien pronosticó antes queda adelante (tercer criterio).
+    const played = await newMatch(t, 2);
+    await record.execute(org(), t, played, { home: 5, away: 5 });
+    s = await standings(t);
     expect(s.get(a)?.puesto).toBe(1);
     expect(s.get(b)?.puesto).toBe(2);
+  });
+
+  it('resultado de un partido sin fecha: 409 mientras los pronósticos siguen abiertos', async () => {
+    const t = await pg.tournament(admin);
+    const m = await newMatch(t, 1);
+    await expect(realRecord.execute(org(), t, m, { home: 1, away: 0 })).rejects.toBeInstanceOf(ResultNotAllowedError);
+
+    const future = await pg.tournament(admin, { deadline: new Date(Date.now() + 3_600_000) });
+    const m2 = await newMatch(future, 1);
+    await expect(realRecord.execute(org(), future, m2, { home: 1, away: 0 })).rejects.toBeInstanceOf(ResultNotAllowedError);
+
+    const closed = await pg.tournament(admin, { deadline: new Date(Date.now() - 60_000) });
+    const m3 = await newMatch(closed, 1);
+    await expect(realRecord.execute(org(), closed, m3, { home: 1, away: 0 })).resolves.toMatchObject({
+      match: { status: 'jugado' },
+    });
+    const { rows } = await pg.pool.query('SELECT estado FROM partidos WHERE id = $1', [m]);
+    expect(rows[0].estado).toBe('pendiente');
   });
 
   it('plazo: partido empezado, fecha límite del torneo vencida o partido jugado = 409', async () => {
@@ -255,6 +281,8 @@ describe.skipIf(!url)('Pronósticos y resultados contra Postgres', () => {
   });
 
   it('concurrencia: un pronóstico contra la carga del resultado nunca queda sin puntuar', async () => {
+    // El resultado solo se admite con los pronósticos cerrados (partido empezado), así que la
+    // carrera es en el borde: el pronóstico tiene que ser rechazado o quedar puntuado.
     for (let i = 0; i < 5; i++) {
       const t = await pg.tournament(admin);
       const a = await pg.user('Ana', 'J', 'JUGADOR');

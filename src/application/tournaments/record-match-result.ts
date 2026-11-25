@@ -11,6 +11,7 @@ import {
   MatchNotFoundError,
   ResultNotAllowedError,
   TournamentNotFoundError,
+  UNDATED_RESULT_MESSAGE,
 } from './errors.js';
 import { withPredictionClose, type ScheduledMatch } from './match-views.js';
 import { assertCanManage, type TournamentActor } from './tournament-access.js';
@@ -19,11 +20,21 @@ export interface RecordedResult extends Omit<RecordResultSummary, 'match'> {
   match: ScheduledMatch;
 }
 
-/** No se carga el resultado de un partido que todavía no empezó (hora de la base). */
+/**
+ * No se carga el resultado de un partido que todavía no empezó (hora de la base). Un partido sin
+ * fecha solo admite resultado cuando venció la fecha límite del torneo: si no, los pronósticos
+ * seguirían abiertos y quien carga el resultado podría anticiparse a ellos.
+ */
 export function assertResultAllowed(snapshot: ResultMatchSnapshot | null): void {
   if (!snapshot) throw new MatchNotFoundError();
-  if (snapshot.date && snapshot.now.getTime() < snapshot.date.getTime()) {
-    throw new ResultNotAllowedError();
+  const now = snapshot.now.getTime();
+  if (snapshot.date) {
+    if (now < snapshot.date.getTime()) throw new ResultNotAllowedError();
+    return;
+  }
+  const deadline = snapshot.predictionDeadline;
+  if (!deadline || now < deadline.getTime()) {
+    throw new ResultNotAllowedError(UNDATED_RESULT_MESSAGE);
   }
 }
 

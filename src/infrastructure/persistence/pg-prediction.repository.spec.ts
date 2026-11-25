@@ -63,6 +63,7 @@ describe('PgPredictionRepository.save', () => {
       .mockResolvedValueOnce({ rows: [snapshotRow] })
       .mockResolvedValueOnce({ rows: [{ id: P, creado: true }] })
       .mockResolvedValueOnce({ rows: [{ id: 'pos' }] }) // primer pronóstico cambió
+      .mockResolvedValueOnce({ rows: [{ hay: true }] }) // hay partidos jugados
       .mockResolvedValueOnce({ rows: [] }) // recálculo de puestos
       .mockResolvedValueOnce({
         rows: [
@@ -80,10 +81,25 @@ describe('PgPredictionRepository.save', () => {
     expect(client.query.mock.calls[2][1]).toEqual([[M], U, U, [2], [1]]);
     expect(client.query.mock.calls[3][0]).toContain('MIN(created_at) FROM pronosticos WHERE id = ANY($3::uuid[])');
     expect(client.query.mock.calls[3][1]).toEqual([T, U, [P]]);
-    expect(client.query.mock.calls[4][0]).toContain('RANK() OVER');
+    expect(client.query.mock.calls[4][0]).toContain("pa.estado = 'jugado'");
+    expect(client.query.mock.calls[5][0]).toContain('RANK() OVER');
     expect(saved).toEqual([
       { id: P, matchId: M, home: 2, away: 1, points: null, loadedBySupervisor: false, updatedAt, created: true },
     ]);
+  });
+
+  it('primer pronóstico sin partidos jugados: no recalcula puestos (todos en 0)', async () => {
+    const { repo, client } = txRepo();
+    client.query
+      .mockResolvedValueOnce({ rows: [{ id: T }] })
+      .mockResolvedValueOnce({ rows: [snapshotRow] })
+      .mockResolvedValueOnce({ rows: [{ id: P, creado: true }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'pos' }] })
+      .mockResolvedValueOnce({ rows: [{ hay: false }] })
+      .mockResolvedValueOnce({ rows: [] });
+    await repo.save(cmd, vi.fn());
+    const sqls = client.query.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(sqls.some((q: string) => q.includes('RANK() OVER'))).toBe(false);
   });
 
   it('edición (no creado): no recalcula puestos', async () => {

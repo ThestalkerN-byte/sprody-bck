@@ -16,6 +16,8 @@ export interface ResultMatchSnapshot {
   date: Date | null;
   /** Hora de la base. */
   now: Date;
+  /** Fecha límite de pronósticos del torneo (null si no tiene). */
+  predictionDeadline: Date | null;
 }
 
 /** Valida dentro de la transacción si se puede cargar el resultado (lanza si no). `null` = no existe en el torneo. */

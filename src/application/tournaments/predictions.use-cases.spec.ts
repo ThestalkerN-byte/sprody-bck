@@ -11,6 +11,7 @@ import {
   PredictionClosedError,
   ResultNotAllowedError,
   TournamentNotFoundError,
+  UNDATED_RESULT_MESSAGE,
 } from './errors.js';
 import { ListMyPredictions } from './list-my-predictions.js';
 import { predictionWindowGuard } from './prediction-guards.js';
@@ -254,14 +255,27 @@ describe('casos de uso de pronósticos y resultados', () => {
       expect(res.match.predictionsCloseAt).toBeNull();
     });
 
-    it('D5: antes del inicio 409; sin fecha o ya empezado se permite; inexistente 404', () => {
+    it('D5: antes del inicio 409; ya empezado se permite; inexistente 404', () => {
       const m = id();
+      const base = { matchId: m, status: 'pendiente' as const, predictionDeadline: null };
       expect(() => assertResultAllowed(null)).toThrow(MatchNotFoundError);
       expect(() =>
-        assertResultAllowed({ matchId: m, status: 'pendiente', date: new Date('2026-11-25T12:00:01Z'), now: NOW }),
+        assertResultAllowed({ ...base, date: new Date('2026-11-25T12:00:01Z'), now: NOW }),
       ).toThrow(ResultNotAllowedError);
-      expect(() => assertResultAllowed({ matchId: m, status: 'pendiente', date: NOW, now: NOW })).not.toThrow();
-      expect(() => assertResultAllowed({ matchId: m, status: 'jugado', date: null, now: NOW })).not.toThrow();
+      expect(() => assertResultAllowed({ ...base, date: NOW, now: NOW })).not.toThrow();
+    });
+
+    it('partido sin fecha: 409 si el torneo no tiene fecha límite o todavía no venció', () => {
+      const m = id();
+      const base = { matchId: m, status: 'pendiente' as const, date: null, now: NOW };
+      expect(() => assertResultAllowed({ ...base, predictionDeadline: null })).toThrow(UNDATED_RESULT_MESSAGE);
+      expect(() =>
+        assertResultAllowed({ ...base, predictionDeadline: new Date('2026-11-25T12:00:01Z') }),
+      ).toThrow(ResultNotAllowedError);
+      expect(() => assertResultAllowed({ ...base, predictionDeadline: NOW })).not.toThrow();
+      expect(() =>
+        assertResultAllowed({ ...base, status: 'jugado', predictionDeadline: new Date('2026-11-24T00:00:00Z') }),
+      ).not.toThrow();
     });
   });
 });

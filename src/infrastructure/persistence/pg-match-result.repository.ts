@@ -19,8 +19,9 @@ import { lockTournament } from './tournament-lock.js';
 
 /** Partido del torneo bloqueado para la carga, con la hora de la base. */
 const LOCK_MATCH_SQL = `
-  SELECT p.id, p.estado, p.fecha, p.marcador_local, p.marcador_visitante, now() AS ahora
-  FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+  SELECT p.id, p.estado, p.fecha, p.marcador_local, p.marcador_visitante, now() AS ahora,
+         t.fecha_limite_pronosticos
+  FROM partidos p JOIN rondas r ON r.id = p.ronda_id JOIN torneos t ON t.id = r.torneo_id
   WHERE p.id = $2 AND r.torneo_id = $1
   FOR UPDATE OF p`;
 
@@ -67,9 +68,20 @@ export class PgMatchResultRepository extends MatchResultRepository {
         marcador_local: number | null;
         marcador_visitante: number | null;
         ahora: Date;
+        fecha_limite_pronosticos: Date | null;
       }>(LOCK_MATCH_SQL, [tournamentId, matchId]);
       const row = locked.rows[0];
-      guard(row ? { matchId: row.id, status: row.estado, date: row.fecha, now: row.ahora } : null);
+      guard(
+        row
+          ? {
+              matchId: row.id,
+              status: row.estado,
+              date: row.fecha,
+              now: row.ahora,
+              predictionDeadline: row.fecha_limite_pronosticos,
+            }
+          : null,
+      );
       if (!row) throw new MatchNotFoundError();
 
       const wasPlayed = row.estado === 'jugado';

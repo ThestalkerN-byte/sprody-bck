@@ -187,7 +187,11 @@ export class PredictionClosedError extends TournamentApplicationError {
 }
 
 export class ResultNotAllowedError extends TournamentApplicationError {
-  constructor() {
-    super('No se puede cargar el resultado antes de que empiece el partido');
+  constructor(message = 'No se puede cargar el resultado antes de que empiece el partido') {
+    super(message);
   }
 }
+
+/** Mensaje de ResultNotAllowedError para un partido sin fecha con los pronósticos todavía abiertos. */
+export const UNDATED_RESULT_MESSAGE =
+  'El partido no tiene fecha y los pronósticos siguen abiertos: cargá la fecha del partido o esperá la fecha límite del torneo';

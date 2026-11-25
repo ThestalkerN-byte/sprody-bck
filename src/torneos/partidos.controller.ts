@@ -10,9 +10,8 @@ import {
   Put,
   Query,
   Req,
-  UseGuards,
 } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
@@ -98,7 +97,6 @@ export class PartidosController {
 
   @Post(':torneoId/equipos')
   @Roles('ADMIN', 'SUPERVISOR')
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Agregar equipo al torneo',
@@ -122,7 +120,6 @@ export class PartidosController {
 
   @Get(':torneoId/equipos')
   @OptionalAuth()
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Listar equipos del torneo',
@@ -144,7 +141,6 @@ export class PartidosController {
 
   @Post(':torneoId/rondas/:numero/partidos')
   @Roles('ADMIN', 'SUPERVISOR')
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Crear partido en una fecha',
@@ -175,7 +171,6 @@ export class PartidosController {
 
   @Patch(':torneoId/partidos/:partidoId')
   @Roles('ADMIN', 'SUPERVISOR')
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Editar partido',
@@ -209,7 +204,6 @@ export class PartidosController {
 
   @Get(':torneoId/partidos')
   @OptionalAuth()
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Fixture por fecha',
@@ -238,7 +232,6 @@ export class PartidosController {
 
   @Put(':torneoId/partidos/:partidoId/pronostico')
   @Roles('JUGADOR', 'SUPERVISOR')
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Cargar o editar mi pronóstico',
@@ -275,7 +268,6 @@ export class PartidosController {
 
   @Put(':torneoId/pronosticos')
   @Roles('JUGADOR')
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Cargar varios pronósticos',
@@ -332,7 +324,6 @@ export class PartidosController {
 
   @Patch(':torneoId/partidos/:partidoId/resultado')
   @Roles('ADMIN', 'SUPERVISOR')
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Cargar o corregir resultado',
@@ -340,7 +331,9 @@ export class PartidosController {
       'Carga el marcador final, marca el partido como jugado, puntúa cada pronóstico con las reglas del torneo y ' +
       'recalcula la tabla de posiciones, todo en una transacción. Volver a enviarlo corrige el resultado y recalcula todo; ' +
       'el mismo marcador no cambia nada. Solo el organizador, un supervisor de ese torneo o SADMIN. ' +
-      'Antes de que empiece el partido responde 409. Un partido de otro torneo responde 404. ' +
+      'Antes de que empiece el partido responde 409. Un partido sin fecha solo admite resultado cuando venció la ' +
+      'fecha límite de pronósticos del torneo (si no, 409: los pronósticos seguirían abiertos). ' +
+      'Un partido de otro torneo responde 404. ' +
       `Máximo ${ESCRITURAS_POR_MINUTO} escrituras por minuto por IP (429).`,
   })
   @ApiParam(TORNEO_PARAM)

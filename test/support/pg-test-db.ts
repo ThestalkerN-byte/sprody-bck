@@ -88,6 +88,19 @@ export class PgTestDb {
     return id;
   }
 
+  /**
+   * "Arranca" un partido sin fecha: le pone fecha = ahora - 1 s (hora de la base). Un partido sin
+   * fecha no admite resultado mientras los pronósticos siguen abiertos, así que los tests que
+   * cargan resultados sobre partidos sin fecha lo llaman antes.
+   */
+  async kickoff(matchId: UUID): Promise<void> {
+    await this.pool.query(
+      `UPDATE partidos SET fecha = now() - interval '1 second'
+       WHERE id = $1 AND fecha IS NULL AND estado = 'pendiente'`,
+      [matchId],
+    );
+  }
+
   trackTeamsOf(tournamentId: UUID): Promise<void> {
     return this.pool
       .query<{ equipo_id: UUID }>('SELECT equipo_id FROM torneo_equipos WHERE torneo_id = $1', [
@@ -116,4 +129,17 @@ export class PgTestDb {
     await this.pool.query('DELETE FROM deportes WHERE id = ANY($1::uuid[])', [this.sports]);
     await this.pool.end();
   }
+}
+
+/** Envuelve RecordMatchResult para que cada carga "arranque" antes el partido (ver kickoff). */
+export function withKickoff<A, S, R>(
+  pg: PgTestDb,
+  record: { execute(actor: A, tournamentId: UUID, matchId: UUID, score: S): Promise<R> },
+) {
+  return {
+    async execute(actor: A, tournamentId: UUID, matchId: UUID, score: S): Promise<R> {
+      await pg.kickoff(matchId);
+      return record.execute(actor, tournamentId, matchId, score);
+    },
+  };
 }

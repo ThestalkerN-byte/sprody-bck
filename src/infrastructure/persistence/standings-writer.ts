@@ -1,3 +1,4 @@
+import { scorePrediction, scoringRulesFromRows } from '../../domain/prediction/scoring.js';
 import { type Queryable } from './tournament-lock.js';
 
 /**
@@ -60,6 +61,8 @@ const RECALC_PLACES_SQL = `
                                   po.primer_pronostico ASC NULLS LAST))::int AS puesto
     FROM posiciones po
     WHERE po.torneo_id = $1
+      AND EXISTS (SELECT 1 FROM torneo_participantes tp
+                  WHERE tp.torneo_id = po.torneo_id AND tp.usuario_id = po.usuario_id)
   )
   UPDATE posiciones po
   SET puesto = rk.puesto,
@@ -84,6 +87,35 @@ const TOUCH_FIRST_PREDICTION_SQL = `
        OR posiciones.primer_pronostico > EXCLUDED.primer_pronostico
   RETURNING id`;
 
+/**
+ * Pronósticos del jugador ($2) en partidos jugados del torneo ($1), con el marcador real.
+ * Mientras alguien no participa, la carga de resultados no puntúa sus pronósticos (el trigger
+ * lo rechazaría), así que al volver pueden tener puntos viejos o NULL.
+ */
+const PLAYED_PREDICTIONS_OF_USER_SQL = `
+  SELECT pr.id, pr.marcador_local, pr.marcador_visitante,
+         pa.marcador_local AS real_local, pa.marcador_visitante AS real_visitante
+  FROM pronosticos pr
+  JOIN partidos pa ON pa.id = pr.partido_id AND pa.estado = 'jugado'
+  JOIN rondas r ON r.id = pa.ronda_id AND r.torneo_id = $1
+  WHERE pr.usuario_id = $2`;
+
+const RULES_SQL = 'SELECT codigo, puntos FROM torneo_reglas_puntuacion WHERE torneo_id = $1';
+
+/** Escribe puntos calculados en TS ($1 ids, $2 puntos); solo las filas que cambian. */
+const SET_POINTS_SQL = `
+  UPDATE pronosticos pr
+  SET puntos_obtenidos = x.puntos
+  FROM unnest($1::uuid[], $2::int[]) AS x(id, puntos)
+  WHERE pr.id = x.id AND pr.puntos_obtenidos IS DISTINCT FROM x.puntos`;
+
+/** $1 torneo. ¿Hay al menos un partido jugado? */
+const HAS_PLAYED_MATCHES_SQL = `
+  SELECT EXISTS (
+    SELECT 1 FROM partidos pa JOIN rondas r ON r.id = pa.ronda_id
+    WHERE r.torneo_id = $1 AND pa.estado = 'jugado'
+  ) AS hay`;
+
 /** Recalcula los totales de todo el torneo o de un participante. Devuelve los ids que cambiaron. */
 export async function recalcTotals(
   client: Queryable,
@@ -100,17 +132,62 @@ export async function recalcPlaces(client: Queryable, tournamentId: string): Pro
   return result.rows.map((r) => r.id);
 }
 
-/** Totales del participante (fila nueva en cero si recién se suma) y puestos del torneo. */
+/**
+ * Vuelve a puntuar los pronósticos del jugador en partidos jugados, con la regla del dominio
+ * (domain/prediction/scoring.ts). Se usa al (re)ingresar: los resultados cargados o corregidos
+ * mientras no participaba no lo puntuaron.
+ */
+export async function rescoreParticipant(
+  client: Queryable,
+  tournamentId: string,
+  userId: string,
+): Promise<void> {
+  const preds = await client.query<{
+    id: string;
+    marcador_local: number;
+    marcador_visitante: number;
+    real_local: number;
+    real_visitante: number;
+  }>(PLAYED_PREDICTIONS_OF_USER_SQL, [tournamentId, userId]);
+  if (preds.rows.length === 0) return;
+  const rulesRows = await client.query<{ codigo: string; puntos: number }>(RULES_SQL, [tournamentId]);
+  const rules = scoringRulesFromRows(
+    rulesRows.rows.map((r) => ({ code: r.codigo, points: Number(r.puntos) })),
+  );
+  const ids = preds.rows.map((p) => p.id);
+  const points = preds.rows.map(
+    (p) =>
+      scorePrediction(
+        { home: Number(p.marcador_local), away: Number(p.marcador_visitante) },
+        { home: Number(p.real_local), away: Number(p.real_visitante) },
+        rules,
+      ).points,
+  );
+  await client.query(SET_POINTS_SQL, [ids, points]);
+}
+
+/**
+ * Al sumarse (o volver) un participante: re-puntúa sus pronósticos de partidos jugados, recalcula
+ * sus totales (fila nueva en cero si no tiene) y los puestos del torneo.
+ */
 export async function syncParticipantStanding(
   client: Queryable,
   tournamentId: string,
   userId: string,
 ): Promise<void> {
+  await rescoreParticipant(client, tournamentId, userId);
   await recalcTotals(client, tournamentId, userId);
   await recalcPlaces(client, tournamentId);
 }
 
-/** Actualiza el primer pronóstico del jugador y, si cambió, los puestos (cambia el desempate). */
+/**
+ * Actualiza el primer pronóstico del jugador y, si cambió, los puestos (cambia el desempate).
+ * Mientras no haya partidos jugados todos tienen 0 puntos y 0 aciertos: el puesto solo
+ * depende del primer pronóstico, y nadie lo lee para premios hasta el primer resultado, que
+ * recalcula los puestos completos. Por eso se saltea el recálculo, que es O(participantes) y
+ * se hace con el torneo bloqueado: sin esto, la ola de primeros pronósticos antes del cierre
+ * deja en fila todas las escrituras del torneo.
+ */
 export async function touchFirstPrediction(
   client: Queryable,
   tournamentId: string,
@@ -124,6 +201,7 @@ export async function touchFirstPrediction(
     createdPredictionIds,
   ]);
   if (result.rows.length === 0) return false;
-  await recalcPlaces(client, tournamentId);
+  const played = await client.query<{ hay: boolean }>(HAS_PLAYED_MATCHES_SQL, [tournamentId]);
+  if (played.rows[0]?.hay) await recalcPlaces(client, tournamentId);
   return true;
 }

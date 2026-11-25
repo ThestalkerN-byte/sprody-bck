@@ -1,6 +1,11 @@
 -- Migración manual e idempotente (se puede correr más de una vez) para bases ya creadas.
 -- Pronósticos, carga de resultados y tabla de posiciones escrita (openspec/changes/pronosticos-torneo).
 -- Uso: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/2026-11-25-pronosticos.sql
+--
+-- IMPORTANTE: correrla con la API detenida. Los backfills reescriben pronosticos y posiciones de
+-- todos los torneos en una sola transacción. Igual se toma un lock sobre torneos (ver abajo) para
+-- que, si la API sigue corriendo, una carga de resultados o un pronóstico espere a que termine en
+-- lugar de pisarse con los totales que calcula el backfill.
 
 BEGIN;
 
@@ -10,10 +15,15 @@ ALTER TABLE partidos ADD COLUMN IF NOT EXISTS resultado_cargado_en timestamptz;
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'partidos_resultado_cargado_por_fk') THEN
+    -- NOT VALID: agrega la FK sin recorrer partidos con un lock fuerte; VALIDATE la verifica
+    -- después con un lock más liviano (SHARE UPDATE EXCLUSIVE). La columna es nueva y está en NULL,
+    -- así que la validación no puede fallar.
     ALTER TABLE partidos ADD CONSTRAINT partidos_resultado_cargado_por_fk
-      FOREIGN KEY (resultado_cargado_por) REFERENCES usuarios (id) ON DELETE SET NULL;
+      FOREIGN KEY (resultado_cargado_por) REFERENCES usuarios (id) ON DELETE SET NULL NOT VALID;
   END IF;
 END $$;
+-- Idempotente: validar una FK ya válida no hace nada.
+ALTER TABLE partidos VALIDATE CONSTRAINT partidos_resultado_cargado_por_fk;
 CREATE INDEX IF NOT EXISTS partidos_resultado_cargado_por_idx ON partidos (resultado_cargado_por);
 COMMENT ON COLUMN partidos.resultado_cargado_por IS 'Auditoria: quien cargo o corrigio el resultado por ultima vez.';
 COMMENT ON COLUMN partidos.resultado_cargado_en IS 'Auditoria: cuando se cargo o corrigio el resultado por ultima vez.';
@@ -36,6 +46,12 @@ COMMENT ON TABLE posiciones IS 'Tabla de posiciones del torneo: una fila por par
 COMMENT ON COLUMN posiciones.aciertos_ganador IS 'Pronosticos que acertaron ganador o empate (incluye los exactos).';
 COMMENT ON COLUMN posiciones.pronosticos_evaluados IS 'Pronosticos de partidos ya jugados.';
 COMMENT ON COLUMN posiciones.primer_pronostico IS 'Primer pronostico cargado en el torneo. Tercer criterio de desempate.';
+
+-- Mutex global de la migración. La API serializa las escrituras de un torneo con
+-- SELECT ... FROM torneos FOR NO KEY UPDATE (lockTournament), que toma ROW SHARE sobre la tabla.
+-- EXCLUSIVE es el modo más liviano que choca con ROW SHARE (SHARE ROW EXCLUSIVE no alcanza):
+-- frena pronósticos, resultados y altas hasta el COMMIT, y sigue dejando leer torneos.
+LOCK TABLE torneos IN EXCLUSIVE MODE;
 
 -- Backfill 1: puntos de pronósticos de partidos ya jugados (misma regla que
 -- src/domain/prediction/scoring.ts: exacto -> resultado_exacto; si no, ganador/empate ->
@@ -112,6 +128,8 @@ WITH rk AS (
          (RANK() OVER (PARTITION BY po.torneo_id
                        ORDER BY po.puntos DESC, po.aciertos DESC, po.primer_pronostico ASC NULLS LAST))::int AS puesto
   FROM posiciones po
+  WHERE EXISTS (SELECT 1 FROM torneo_participantes tp
+                WHERE tp.torneo_id = po.torneo_id AND tp.usuario_id = po.usuario_id)
 )
 UPDATE posiciones po
 SET puesto = rk.puesto,

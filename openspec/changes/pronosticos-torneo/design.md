@@ -80,3 +80,12 @@ Están en `PENDIENTES.md`:
 - La baja de participantes tiene que recalcular puestos.
 - Borrar un torneo con partidos falla por un `RESTRICT`.
 - Quitar el rol JUGADOR a un participante con pronósticos hace fallar la carga de resultados de sus partidos.
+
+
+## Ajustes de la revisión de seguridad (2026-11-25)
+
+- **Límite de pedidos global.** El `ThrottlerGuard` pasó a ser `APP_GUARD` en `app.module.ts`, con 120 pedidos por minuto por IP. Las rutas anónimas declaran su propio `@Throttle`, y las de credenciales usan límites más estrictos. Ya no se usa `@UseGuards(ThrottlerGuard)`, porque con el guard global contaría cada pedido dos veces.
+- **Primer pronóstico.** Solo recalcula puestos si el torneo tiene partidos jugados. Antes del primer resultado todos tienen 0 puntos y comparten el puesto. El orden por quién pronosticó antes aparece con la primera carga de resultados, que recalcula todo. Así la ola de primeros pronósticos antes del cierre no hace un recálculo completo con el torneo bloqueado.
+- **Resultado de un partido sin fecha.** Solo se admite cuando venció la fecha límite de pronósticos del torneo. Si no, quien carga el resultado lo haría con los pronósticos todavía abiertos.
+- **Ex participantes.** La fila de `posiciones` la borra el trigger al salir. El ranking y `recalcPlaces` filtran por `torneo_participantes`, por si quedara alguna. Al reingresar se vuelven a puntuar sus pronósticos de partidos jugados con `scoring.ts`.
+- **Migración.** Se corre con la API detenida. Toma `LOCK TABLE torneos IN EXCLUSIVE MODE`: es el modo más liviano que choca con el `ROW SHARE` de `lockTournament`, mientras que `SHARE ROW EXCLUSIVE` no alcanza.

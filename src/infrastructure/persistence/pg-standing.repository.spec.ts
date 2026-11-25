@@ -82,7 +82,8 @@ describe('PgStandingRepository.rank', () => {
     db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: '45' }] });
     const page = await r.rank(T as never, {}, { page: 9, limit: 20 });
     const [sql, params] = db.query.mock.calls[1];
-    expect(sql).toContain('FROM posiciones WHERE torneo_id = $1');
+    expect(sql).toContain('FROM posiciones po');
+    expect(sql).toContain('JOIN torneo_participantes tp');
     expect(sql).not.toContain('pronosticos');
     expect(params).toEqual([T]);
     expect(page.items).toEqual([]);

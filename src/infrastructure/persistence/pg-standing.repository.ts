@@ -19,7 +19,8 @@ import { containsPattern } from './sql-like.js';
  * (nombre/apellido) o null, $3 email exacto (solo gestores) o null, $4 LIMIT, $5 OFFSET.
  * El puesto ya está guardado (RANK por puntos, aciertos exactos y primer pronóstico), así que la
  * búsqueda filtra sin cambiar la posición real. El email se usa solo para filtrar; nunca se
- * selecciona. Hasta la v1 esto se calculaba en vivo; esa consulta quedó como oráculo en
+ * selecciona. Solo cuenta a los participantes actuales (join con torneo_participantes), aunque
+ * el trigger de baja ya borra la fila de quien sale. Hasta la v1 esto se calculaba en vivo; esa consulta quedó como oráculo en
  * test/support/live-ranking.ts y test/posiciones-consistencia.pg-spec.ts prueba que coinciden.
  */
 const RANKING_SQL = `
@@ -27,6 +28,7 @@ const RANKING_SQL = `
          po.aciertos AS aciertos_exactos, po.aciertos_ganador, po.pronosticos_evaluados,
          count(*) OVER() AS total
   FROM posiciones po
+  JOIN torneo_participantes tp ON tp.torneo_id = po.torneo_id AND tp.usuario_id = po.usuario_id
   JOIN usuarios u ON u.id = po.usuario_id
   WHERE po.torneo_id = $1
     AND (($2::text IS NULL AND $3::text IS NULL)
@@ -39,7 +41,10 @@ const RANKING_SQL = `
 
 /** Total barato para una página fuera de rango sin búsqueda: una fila por participante. */
 const PARTICIPANTS_COUNT_SQL = `
-  SELECT count(*) AS total FROM posiciones WHERE torneo_id = $1`;
+  SELECT count(*) AS total
+  FROM posiciones po
+  JOIN torneo_participantes tp ON tp.torneo_id = po.torneo_id AND tp.usuario_id = po.usuario_id
+  WHERE po.torneo_id = $1`;
 
 interface RankingRow {
   posicion: number;
