@@ -23,6 +23,8 @@ import { UpsertPrediction } from '../application/tournaments/upsert-prediction.j
 import { UpsertPredictionsBulk } from '../application/tournaments/upsert-predictions-bulk.js';
 import { ListMyPredictions } from '../application/tournaments/list-my-predictions.js';
 import { RecordMatchResult } from '../application/tournaments/record-match-result.js';
+import { JoinRequestListingRepository } from '../domain/tournament-join-request/join-request-listing.js';
+import { PgJoinRequestListingRepository } from '../infrastructure/persistence/pg-join-request-listing.repository.js';
 
 describe('TorneosModule', () => {
   it('resuelve la inyección de dependencias del controller y los casos de uso', async () => {
@@ -34,6 +36,7 @@ describe('TorneosModule', () => {
     expect(module.get(TorneosController)).toBeInstanceOf(TorneosController);
     expect(module.get(JoinTournament)).toBeInstanceOf(JoinTournament);
     expect(module.get(ListJoinRequests)).toBeInstanceOf(ListJoinRequests);
+    expect(module.get(JoinRequestListingRepository)).toBeInstanceOf(PgJoinRequestListingRepository);
     expect(module.get(ResolveJoinRequest)).toBeInstanceOf(ResolveJoinRequest);
     expect(module.get(GenerateInvitationLink)).toBeInstanceOf(
       GenerateInvitationLink,

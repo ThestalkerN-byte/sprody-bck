@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ListJoinRequestsQueryDto } from './dto/list-join-requests.query.dto.js';
 import { TournamentJoinRequest } from '../domain/tournament-join-request/tournamentJoinRequest.js';
 import { ROLES_KEY } from '../auth/roles.decorator.js';
 import { type AuthRequest } from '../auth/auth-request.js';
@@ -29,7 +30,7 @@ const TOURNAMENT = new Tournament(
 
 function setup(joinResult: unknown = { outcome: 'joined' }) {
   const join = { execute: vi.fn().mockResolvedValue(joinResult) };
-  const list = { execute: vi.fn().mockResolvedValue([]) };
+  const list = { execute: vi.fn().mockResolvedValue({ items: [], total: 0, page: 2, limit: 5 }) };
   const resolve = {
     execute: vi
       .fn()
@@ -445,16 +446,23 @@ describe('TorneosController', () => {
     ]);
   });
 
-  it('solicitudes lista con el actor y el filtro de estado', async () => {
+  it('solicitudes pagina con el actor, el estado y la búsqueda, y responde { data, meta }', async () => {
     const { controller, list, request } = setup();
+    const query = Object.assign(new ListJoinRequestsQueryDto(), {
+      page: 2,
+      limit: 5,
+      estado: 'pendiente' as const,
+      busqueda: 'ana',
+    });
 
-    await expect(
-      controller.solicitudes(ID, 'pendiente', request),
-    ).resolves.toEqual([]);
+    await expect(controller.solicitudes(ID, query, request)).resolves.toEqual({
+      data: [],
+      meta: { page: 2, limit: 5, total: 0, totalPages: 0 },
+    });
     expect(list.execute).toHaveBeenCalledWith(
       { userId: USER, roles: ['JUGADOR'] },
       ID,
-      'pendiente',
+      { page: 2, limit: 5, status: 'pendiente', search: 'ana' },
     );
   });
 

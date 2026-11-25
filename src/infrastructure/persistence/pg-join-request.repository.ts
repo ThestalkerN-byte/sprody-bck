@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { UUID } from 'crypto';
-import { type JoinRequestStatus } from '../../domain/tournament-join-request/iTournamentJoinRequest.js';
 import { JoinRequestRepository } from '../../domain/tournament-join-request/join-request.repository.js';
 import { TournamentJoinRequest } from '../../domain/tournament-join-request/tournamentJoinRequest.js';
 import {
@@ -74,20 +73,6 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
       [tournamentId, userId],
     );
     return result.rows[0] ? toTournamentJoinRequest(result.rows[0]) : null;
-  }
-
-  async listByTournament(
-    tournamentId: UUID,
-    status?: JoinRequestStatus,
-  ): Promise<TournamentJoinRequest[]> {
-    const result = await this.db.query<TournamentJoinRequestModel>(
-      // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
-      `SELECT ${COLUMNS} FROM torneo_solicitudes
-       WHERE torneo_id = $1 AND ($2::text IS NULL OR estado = $2)
-       ORDER BY solicitada_en ASC`,
-      [tournamentId, status ?? null],
-    );
-    return result.rows.map(toTournamentJoinRequest);
   }
 
   async resolve(

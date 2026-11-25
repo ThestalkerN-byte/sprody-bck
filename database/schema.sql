@@ -362,7 +362,8 @@ COMMENT ON COLUMN torneo_solicitudes.resuelta_en IS 'Momento de la resolucion. Q
 COMMENT ON COLUMN torneo_solicitudes.resuelta_por IS 'Organizador, supervisor del torneo o superadmin que resolvio la solicitud. Queda vacio mientras esta pendiente.';
 
 CREATE UNIQUE INDEX torneo_solicitudes_pendiente_uk ON torneo_solicitudes (torneo_id, usuario_id) WHERE estado = 'pendiente';
-CREATE INDEX torneo_solicitudes_torneo_id_estado_idx ON torneo_solicitudes (torneo_id, estado);
+-- Listado paginado del backoffice: filtra por torneo y estado y recorre en orden FIFO (solicitada_en, id).
+CREATE INDEX torneo_solicitudes_torneo_estado_fecha_idx ON torneo_solicitudes (torneo_id, estado, solicitada_en, id);
 CREATE INDEX torneo_solicitudes_usuario_id_idx ON torneo_solicitudes (usuario_id);
 CREATE INDEX torneo_solicitudes_resuelta_por_idx ON torneo_solicitudes (resuelta_por);
 

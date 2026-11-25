@@ -1,0 +1,194 @@
+# Endpoints nuevos: Sprody backend
+
+Este documento resume los endpoints agregados y lo que hay que hacer para desplegarlos. Todo lo que figura acá está en `production` y `stage`. El detalle de cada endpoint (parámetros, respuestas y errores) está en Swagger.
+
+**Gestores:** en este documento son el SADMIN, el organizador y los supervisores **de ese torneo**. El rol global SUPERVISOR no da permisos sobre torneos ajenos.
+
+**Formato paginado:** `{ data: [...], meta: { page, limit, total, totalPages } }`.
+
+**Errores comunes:**
+- `400`: query o body inválido, o un UUID mal formado.
+- `401`: hace falta sesión.
+- `403`: no tenés permiso.
+- `404`: el torneo, el partido o el participante no existe. Un partido de otro torneo también da 404.
+- `409`: el estado no lo permite, por ejemplo un torneo finalizado o un plazo vencido.
+- `429`: se superó el límite de pedidos.
+
+---
+
+## 1. Listado y posiciones
+
+### `GET /torneos`
+Devuelve la grilla de torneos para "Explorar" y "Mis Torneos". Se puede llamar sin sesión.
+
+| Query | Tipo | Default | Notas |
+|---|---|---|---|
+| `page` | int | 1 | 1 a 200 |
+| `limit` | int | 12 | 1 a 50 |
+| `busqueda` | string | | 3 a 100 caracteres. Busca en nombre y descripción. Si viene vacía, se ignora. |
+| `deporteId` | uuid | | |
+| `tipo` | `publico` \| `privado` | | |
+| `soloMisTorneos` | `true` \| `false` | | Requiere sesión (si no, 401). Devuelve los torneos donde sos creador, supervisor o participante. |
+| `todos` | `true` \| `false` | | Solo SADMIN: sin sesión da 401 y con otro rol da 403. Devuelve la tarjeta completa de todos los torneos. No se puede combinar con `soloMisTorneos` (400). |
+
+- Los torneos privados en los que no sos miembro se muestran como **tarjeta reducida**: `id`, `nombre`, `deporteId`, `deporteNombre`, `visibilidad` y `cantidadParticipantes`. Para entrar hay que pedir ingreso.
+- La tarjeta completa suma `descripcion`, `deporteNombre`, `cantidadParticipantes` y `estado`.
+- Orden: del más nuevo al más viejo.
+- Límite: 60 pedidos por minuto por IP.
+
+### `GET /torneos/:torneoId/posiciones`
+Devuelve la tabla de posiciones.
+
+| Query | Tipo | Default | Notas |
+|---|---|---|---|
+| `page` | int | 1 | 1 a 200 |
+| `limit` | int | 20 | 1 a 100 |
+| `busqueda` | string | | 3 a 100 caracteres. Busca en nombre, apellido o "nombre apellido". Los gestores además pueden buscar por **email exacto**. |
+
+- **Quién puede verla:** en un torneo público, cualquiera. En uno privado, los miembros y el SADMIN; el resto recibe 403.
+- **Cada fila trae:** `posicion`, `usuario { id, nombre, apellido }`, `puntos`, `aciertosExactos`, `aciertosGanador` (incluye los exactos), `pronosticosEvaluados` y `recibePremio`.
+- **Orden:** puntos, después aciertos exactos y después quién cargó antes su primer pronóstico. Los empates comparten puesto (1, 1, 3).
+- **Premios:** si hay empate en el último puesto premiado, todos los empatados reciben premio.
+- **Búsqueda:** el usuario que buscás aparece con su posición real.
+- **Email:** nunca se devuelve.
+- **Origen:** el ranking se lee de la tabla `posiciones`, que se actualiza al cargar cada resultado.
+
+---
+
+## 2. Fixture, pronósticos y resultados
+
+### Fixture
+
+| Método | Ruta | Quién | Qué hace |
+|---|---|---|---|
+| POST | `/torneos/:torneoId/equipos` | Gestores | Agrega un equipo al torneo. Body: `{ nombre }`. |
+| GET | `/torneos/:torneoId/equipos` | Gestores | Lista los equipos del torneo. Son los ids que se usan para crear partidos. |
+| POST | `/torneos/:torneoId/rondas/:numero/partidos` | Gestores | Crea un partido. Body: `{ localId, visitanteId, fecha? }`. Un equipo no puede jugar dos veces en la misma ronda (409). |
+| PATCH | `/torneos/:torneoId/partidos/:partidoId` | Gestores | Edita la fecha o los equipos. Solo se puede si el partido está pendiente y no tiene pronósticos; si no, 409. |
+| GET | `/torneos/:torneoId/partidos?jornada=N` | Los mismos que pueden ver las posiciones | Devuelve todos los partidos de la jornada. `meta` trae `jornada`, `totalJornadas` y `jornadas[]` para armar el selector ◀ Fecha N ▶. Sin `jornada` devuelve la primera fecha con partidos pendientes. |
+
+### Pronósticos
+
+| Método | Ruta | Quién | Qué hace |
+|---|---|---|---|
+| PUT | `/torneos/:torneoId/partidos/:partidoId/pronostico` | Participante. Un supervisor del torneo puede cargarlo en nombre de un participante, enviando `usuarioId`. | Crea o edita un pronóstico. Body: `{ marcadorLocal, marcadorVisitante, usuarioId? }`, con marcadores de 0 a 99. Repetir el mismo pedido no cambia nada. |
+| PUT | `/torneos/:torneoId/pronosticos` | Participante | Carga varios pronósticos a la vez, hasta 50, sin partidos repetidos. Si uno falla, no se guarda ninguno, y la respuesta trae `detalles` con `partidoId` y el motivo. |
+| GET | `/torneos/:torneoId/pronosticos/mios?jornada=N` | Participante | Devuelve todos los partidos de la jornada con tu pronóstico (o `null`), y si cada uno está `cerrado` y cuándo cierra (`cierraEn`). |
+
+- **Plazo:** el pronóstico cierra con lo que llegue primero entre la fecha del partido y la fecha límite del torneo. Se usa el reloj de la base de datos. Si no hay ninguna de las dos fechas, se puede pronosticar hasta que el partido se juega.
+- **Después del cierre**, o con el partido ya jugado, responde 409.
+- **Privacidad:** nunca se devuelven pronósticos de otros jugadores.
+
+### Resultados
+
+| Método | Ruta | Quién | Qué hace |
+|---|---|---|---|
+| PATCH | `/torneos/:torneoId/partidos/:partidoId/resultado` | Gestores | Carga o corrige un resultado. Body: `{ marcadorLocal, marcadorVisitante }`. |
+
+En una sola transacción guarda el marcador, calcula los puntos de cada pronóstico con las reglas del torneo y recalcula `posiciones`.
+
+Responde 409 en estos casos:
+- todavía no llegó la fecha del partido;
+- el partido no tiene fecha y la fecha límite del torneo no venció.
+
+Además, guarda quién cargó el resultado y cuándo.
+
+**Puntos:**
+- Si acertás el resultado exacto, sumás los puntos de `resultado_exacto`.
+- Si no es exacto pero acertás ganador o empate, sumás los de `acierto_ganador`.
+- No se acumulan.
+
+---
+
+## 3. Participantes y cierre del torneo
+
+| Método | Ruta | Quién | Qué hace |
+|---|---|---|---|
+| GET | `/torneos/:torneoId/participantes` | Gestores. Un participante recibe 403. | Listado paginado (`page`, `limit` con default 20 y máximo 100, `busqueda`). La búsqueda es por nombre, apellido o **parte del email**. Cada fila trae `usuario { id, nombre, apellido, email }`, `fechaAlta`, `puntos`, `puesto`, `esOrganizador` y `esSupervisor`. Orden: el alta más reciente primero. |
+| DELETE | `/torneos/:torneoId/participantes/me` | Participante | Abandona el torneo, solo antes de que se juegue el primer partido; si no, 409. El organizador no puede abandonar (409). **Puede volver a entrar.** |
+| DELETE | `/torneos/:torneoId/participantes/:usuarioId` | Organizador o SADMIN. Un supervisor recibe 403. | **Expulsa** al participante y responde 204. Recalcula puestos y premios. Los pronósticos se conservan, pero el expulsado no puede volver a entrar (409). Al organizador no se lo puede expulsar (409). |
+| PATCH | `/torneos/:torneoId/finalizar` | Organizador o SADMIN | Cierra el torneo y responde 204. Responde 409 si quedan partidos pendientes o si ya estaba finalizado. Rechaza las solicitudes pendientes y **no se puede reabrir**. Se puede finalizar un torneo sin partidos. |
+
+**Torneo finalizado:** todas las escrituras sobre el torneo responden 409. Eso incluye:
+- unirse y crear o aceptar solicitudes;
+- invitaciones;
+- supervisores;
+- edición del torneo;
+- fixture;
+- pronósticos y resultados;
+- bajas.
+
+---
+
+## 4. Solicitudes de ingreso paginadas
+
+> **Cambio que rompe compatibilidad:** la respuesta pasó de un array de solicitudes a `{ data, meta }`. El front tiene que leer `res.data` y paginar con `meta`. Hoy no se encontró ninguna llamada a este endpoint en `SprodyFront`.
+
+### `GET /torneos/:torneoId/solicitudes`
+Bandeja de solicitudes de ingreso del backoffice. Solo gestores: un jugador o un ADMIN que no gestiona ese torneo recibe 403.
+
+| Query | Tipo | Default | Notas |
+|---|---|---|---|
+| `page` | int | 1 | 1 a 200 |
+| `limit` | int | 10 | 1 a 50 |
+| `estado` | `pendiente` \| `aceptada` \| `rechazada` | | **No hay filtro por defecto:** sin `estado` devuelve todas. Para la bandeja de pendientes, enviar `estado=pendiente`. |
+| `busqueda` | string | | 3 a 100 caracteres. Busca en nombre, apellido, "nombre apellido" o **parte del email** del solicitante. Si viene vacía, se ignora. |
+
+- **Cada solicitud trae:** `id`, `torneoId`, `usuarioId`, `estado`, `solicitadaEn`, `resueltaEn`, `resueltaPor` (id de quien la resolvió) y `solicitante { id, nombre, apellido, email }`.
+- **Orden:** de la más vieja a la más nueva (FIFO); si dos tienen la misma fecha, por id.
+- **Página fuera de rango:** responde 200 con `data` vacío y el `total` real.
+- **Límite:** 60 pedidos por minuto por IP.
+- Aceptar, rechazar y unirse siguen respondiendo igual que antes, sin email.
+
+Ejemplo: `GET /torneos/:torneoId/solicitudes?page=1&limit=10&estado=pendiente`
+
+```json
+{
+  "data": [
+    {
+      "id": "…",
+      "torneoId": "…",
+      "usuarioId": "…",
+      "estado": "pendiente",
+      "solicitadaEn": "2026-11-26T12:00:00.000Z",
+      "resueltaEn": null,
+      "resueltaPor": null,
+      "solicitante": { "id": "…", "nombre": "Ana", "apellido": "Pérez", "email": "ana@example.com" }
+    }
+  ],
+  "meta": { "page": 1, "limit": 10, "total": 1, "totalPages": 1 }
+}
+```
+
+---
+
+## 5. Cambios en endpoints existentes
+- **`POST /torneos` y `PATCH /torneos/:torneoId`:**
+  - nuevo campo `descripcion`, opcional, de hasta 500 caracteres; si viene vacío se guarda como `null`;
+  - `nombre` y `descripcion` rechazan caracteres de control;
+  - una vez que hay partidos jugados, no se pueden cambiar las reglas ni los premios (409).
+- **Respuestas de torneo:** incluyen `estado`, que puede ser `activo` o `finalizado`.
+- **Supervisores (`GET`):** el email se devuelve solo a los gestores.
+- **Auth:** las contraseñas aceptan hasta 128 caracteres. Límites de pedidos por minuto:
+
+  | Endpoint | Límite |
+  |---|---|
+  | login | 10 |
+  | registro | 5 |
+  | refresh | 30 |
+  | recuperar y cambiar contraseña | 5 |
+- **Toda la API:** límite global de 120 pedidos por minuto por IP.
+
+## 6. Despliegue
+1. Instalar las dependencias. Se agregó `@nestjs/throttler`.
+2. Correr las migraciones **en este orden y con la API detenida**:
+   1. `database/migrations/2026-11-20-listar-torneos.sql`
+   2. `database/migrations/2026-11-25-pronosticos.sql`
+   3. `database/migrations/2026-11-25-participantes.sql`
+   4. `database/migrations/2026-11-26-solicitudes-paginado.sql`
+3. Variables de entorno nuevas:
+   - `DB_STATEMENT_TIMEOUT_MS`: tiempo máximo por consulta. Default 5000.
+   - `TRUST_PROXY`: cantidad de saltos o IPs del proxy. Si no hay proxy, dejarla vacía. **No acepta `true`.**
+
+## 7. Pendientes de las peticiones
+- **6:** `GET /usuarios`, buscador general.

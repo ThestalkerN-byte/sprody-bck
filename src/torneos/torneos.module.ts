@@ -37,6 +37,8 @@ import { LeaveTournament, RemoveParticipant } from '../application/tournaments/r
 import { FinishTournament } from '../application/tournaments/finish-tournament.js';
 import { ParticipantListingRepository } from '../domain/tournament-participant/participant-listing.js';
 import { PgParticipantListingRepository } from '../infrastructure/persistence/pg-participant-listing.repository.js';
+import { JoinRequestListingRepository } from '../domain/tournament-join-request/join-request-listing.js';
+import { PgJoinRequestListingRepository } from '../infrastructure/persistence/pg-join-request-listing.repository.js';
 import { FixtureRepository } from '../domain/match/fixture.repository.js';
 import { PgFixtureRepository } from '../infrastructure/persistence/pg-fixture.repository.js';
 import { AddTournamentTeam } from '../application/tournaments/add-tournament-team.js';
@@ -65,6 +67,7 @@ import { RecordMatchResult } from '../application/tournaments/record-match-resul
     { provide: TournamentCatalog, useClass: PgTournamentCatalog },
     { provide: StandingRepository, useClass: PgStandingRepository },
     { provide: ParticipantListingRepository, useClass: PgParticipantListingRepository },
+    { provide: JoinRequestListingRepository, useClass: PgJoinRequestListingRepository },
     {
       provide: ListParticipants,
       useFactory: (
@@ -238,12 +241,12 @@ import { RecordMatchResult } from '../application/tournaments/record-match-resul
       useFactory: (
         t: TournamentRepository,
         s: TournamentSupervisorRepository,
-        r: JoinRequestRepository,
-      ) => new ListJoinRequests(t, s, r),
+        l: JoinRequestListingRepository,
+      ) => new ListJoinRequests(t, s, l),
       inject: [
         TournamentRepository,
         TournamentSupervisorRepository,
-        JoinRequestRepository,
+        JoinRequestListingRepository,
       ],
     },
     {
