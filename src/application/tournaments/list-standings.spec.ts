@@ -104,4 +104,34 @@ describe('ListStandings', () => {
     expect(page.items.map((i) => i.receivesPrize)).toEqual([true, false]);
     expect(page.total).toBe(2);
   });
+
+  it('público: jugador logueado que no gestiona busca un email exacto y el repositorio no recibe email', async () => {
+    const t = tournament('publico');
+    tournaments.findById.mockResolvedValue(t);
+    participants.exists.mockResolvedValue(true);
+    await useCase.execute(jugador, t.id, { ...base, search: 'ana@x.com' });
+    expect(standings.rank.mock.calls[0][1]).toEqual({ text: 'ana@x.com', email: undefined });
+  });
+
+  it('privado: usuario con cambio de contraseña pendiente (el guard @OptionalAuth lo deja anónimo) recibe 403', async () => {
+    // JwtAuthGuard no carga request.auth para ese usuario en rutas @OptionalAuth
+    // (ver jwt-auth.guard.spec.ts), así que el caso de uso lo recibe como actor null.
+    const t = tournament('privado');
+    tournaments.findById.mockResolvedValue(t);
+    await expect(useCase.execute(null, t.id, base)).rejects.toBeInstanceOf(NotAllowedToViewStandingsError);
+    expect(standings.rank).not.toHaveBeenCalled();
+  });
+
+  it('empate en el corte de premios: todos los empatados en el último puesto premiado cobran', async () => {
+    const t = tournament('publico', 3);
+    tournaments.findById.mockResolvedValue(t);
+    standings.rank.mockResolvedValue({
+      items: [row(1), row(2), row(3), row(3), row(5)],
+      total: 5,
+      page: 1,
+      limit: 20,
+    });
+    const page = await useCase.execute(null, t.id, base);
+    expect(page.items.map((i) => i.receivesPrize)).toEqual([true, true, true, true, false]);
+  });
 });

@@ -67,12 +67,34 @@ describe('PgStandingRepository.rank', () => {
     expect(db.query.mock.calls[0][1][2]).toBe('ana@x.com');
   });
 
-  it('página fuera de rango: repite la consulta con LIMIT 1 para conocer el total', async () => {
+  it('calcula los puntos en vivo con las reglas del torneo, sin puntos_obtenidos', async () => {
     const { repo: r, db } = repo();
-    db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ ...row, total: '45' }] });
+    db.query.mockResolvedValue({ rows: [] });
+    await r.rank(T as never, {}, { page: 1, limit: 20 });
+    const [sql] = db.query.mock.calls[0];
+    expect(sql).toContain('FROM torneo_reglas_puntuacion');
+    expect(sql).toContain("codigo = 'resultado_exacto'");
+    expect(sql).toContain("codigo = 'acierto_ganador'");
+    expect(sql).not.toContain('puntos_obtenidos');
+  });
+
+  it('página fuera de rango sin búsqueda: total con un count barato de participantes', async () => {
+    const { repo: r, db } = repo();
+    db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ total: '45' }] });
     const page = await r.rank(T as never, {}, { page: 9, limit: 20 });
-    expect(db.query.mock.calls[1][1]).toEqual([T, null, null, 1, 0]);
+    const [sql, params] = db.query.mock.calls[1];
+    expect(sql).toContain('FROM torneo_participantes WHERE torneo_id = $1');
+    expect(sql).not.toContain('pronosticos');
+    expect(params).toEqual([T]);
     expect(page.items).toEqual([]);
     expect(page.total).toBe(45);
+  });
+
+  it('página fuera de rango con búsqueda: repite el ranking con LIMIT 1 para el total filtrado', async () => {
+    const { repo: r, db } = repo();
+    db.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ ...row, total: '3' }] });
+    const page = await r.rank(T as never, { text: 'ana' }, { page: 9, limit: 20 });
+    expect(db.query.mock.calls[1][1]).toEqual([T, '%ana%', null, 1, 0]);
+    expect(page.total).toBe(3);
   });
 });

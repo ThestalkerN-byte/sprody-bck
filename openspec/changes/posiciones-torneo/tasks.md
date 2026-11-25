@@ -8,3 +8,7 @@
 - [x] 6. Tests: DTO, caso de uso, repositorio, presenter, controller y e2e.
 - [ ] 7. Prueba de carga con datos semilla de unos 5.000 participantes.
 - [ ] 8. Pasar a la tabla `posiciones` cuando exista la carga de resultados (ver `PENDIENTES.md`).
+- [x] 9. Puntos calculados en vivo desde marcadores y `torneo_reglas_puntuacion`.
+- [x] 10. `TRUST_PROXY` validado al arrancar (`true` rechazado).
+- [x] 11. Count barato para página fuera de rango sin búsqueda.
+- [x] 12. Test de integración contra Postgres (`npm run test:pg`, requiere `TEST_DATABASE_URL`).
