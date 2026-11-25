@@ -1,10 +1,13 @@
 import { randomUUID, type UUID } from 'crypto';
 import { Clock } from '../../domain/auth/clock.js';
 import { JoinRequestRepository } from '../../domain/tournament-join-request/join-request.repository.js';
+import {
+  JoinRequestListingRepository,
+  type JoinRequestSearchCriteria,
+} from '../../domain/tournament-join-request/join-request-listing.js';
 import { TournamentParticipantRepository } from '../../domain/tournament-join-request/tournament-participant.repository.js';
 import { TournamentSupervisorRepository } from '../../domain/tournament-join-request/tournament-supervisor.repository.js';
 import { TournamentRepository } from '../../domain/tournament-join-request/tournament.repository.js';
-import { type JoinRequestStatus } from '../../domain/tournament-join-request/iTournamentJoinRequest.js';
 import { TournamentJoinRequest } from '../../domain/tournament-join-request/tournamentJoinRequest.js';
 import { Tournament } from '../../domain/tournament/tournament.js';
 import { type TournamentVisibility } from '../../domain/tournament/iTournament.js';
@@ -201,9 +204,6 @@ class MemRequests extends JoinRequestRepository {
       null
     );
   }
-  async listByTournament(t: UUID, status?: JoinRequestStatus) {
-    return this.items.filter((r) => r.tournamentId === t && (!status || r.status === status));
-  }
   async resolve(i: UUID, status: 'aceptada' | 'rechazada', by: UUID, at: Date) {
     const idx = this.items.findIndex((r) => r.id === i && r.status === 'pendiente');
     if (idx < 0) return null;
@@ -214,6 +214,25 @@ class MemRequests extends JoinRequestRepository {
       await this.participants.add(new TournamentParticipant(o.tournamentId, o.userId, at));
     }
     return next;
+  }
+}
+
+/** Listado de solicitudes en memoria: filtra por estado, ordena FIFO y registra los criterios. */
+class MemRequestListing extends JoinRequestListingRepository {
+  calls: { tournamentId: UUID; criteria: JoinRequestSearchCriteria; page: PageRequest }[] = [];
+  constructor(private readonly requests: MemRequests) {
+    super();
+  }
+  async list(tournamentId: UUID, criteria: JoinRequestSearchCriteria, page: PageRequest) {
+    this.calls.push({ tournamentId, criteria, page });
+    const all = this.requests.items
+      .filter((r) => r.tournamentId === tournamentId && (!criteria.status || r.status === criteria.status))
+      .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());
+    const items = all.slice((page.page - 1) * page.limit, page.page * page.limit).map((r) => ({
+      request: r,
+      requester: { id: r.userId, firstName: 'Ana', lastName: 'Paz', email: `${r.userId}@x.com` },
+    }));
+    return { items, total: all.length, page: page.page, limit: page.limit };
   }
 }
 
@@ -231,6 +250,7 @@ describe('Casos de uso de torneos', () => {
   let requests: MemRequests;
   let join: JoinTournament;
   let list: ListJoinRequests;
+  let listing: MemRequestListing;
   let resolve: ResolveJoinRequest;
 
   beforeEach(() => {
@@ -240,7 +260,8 @@ describe('Casos de uso de torneos', () => {
     requests = new MemRequests(participants);
     const clock = new FixedClock();
     join = new JoinTournament(tournaments, participants, requests, clock);
-    list = new ListJoinRequests(tournaments, supervisors, requests);
+    listing = new MemRequestListing(requests);
+    list = new ListJoinRequests(tournaments, supervisors, listing);
     resolve = new ResolveJoinRequest(tournaments, supervisors, requests, clock);
   });
 
@@ -290,6 +311,7 @@ describe('Casos de uso de torneos', () => {
   });
 
   describe('autorización', () => {
+    const q = { page: 1, limit: 10 };
     let t: Tournament;
     let organizer: UUID;
     beforeEach(() => {
@@ -301,24 +323,42 @@ describe('Casos de uso de torneos', () => {
     it('permite organizador, supervisor del torneo y SADMIN', async () => {
       const sup = id();
       supervisors.pairs.push([t.id, sup]);
-      await expect(list.execute({ userId: organizer, roles: ['ORGANIZADOR'] }, t.id)).resolves.toEqual([]);
-      await expect(list.execute({ userId: sup, roles: ['SUPERVISOR'] }, t.id)).resolves.toEqual([]);
-      await expect(list.execute({ userId: id(), roles: ['SADMIN'] }, t.id)).resolves.toEqual([]);
+      const empty = { items: [], total: 0, page: 1, limit: 10 };
+      await expect(list.execute({ userId: organizer, roles: ['ORGANIZADOR'] }, t.id, q)).resolves.toEqual(empty);
+      await expect(list.execute({ userId: sup, roles: ['SUPERVISOR'] }, t.id, q)).resolves.toEqual(empty);
+      await expect(list.execute({ userId: id(), roles: ['SADMIN'] }, t.id, q)).resolves.toEqual(empty);
     });
 
     it('rechaza supervisor de otro torneo y jugador', async () => {
       const other = id();
       const sup = id();
       supervisors.pairs.push([other, sup]);
-      await expect(list.execute({ userId: sup, roles: ['SUPERVISOR'] }, t.id)).rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
-      await expect(list.execute({ userId: id(), roles: ['JUGADOR'] }, t.id)).rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
+      await expect(list.execute({ userId: sup, roles: ['SUPERVISOR'] }, t.id, q)).rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
+      await expect(list.execute({ userId: id(), roles: ['JUGADOR'] }, t.id, q)).rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
+      expect(listing.calls).toHaveLength(0);
     });
 
     it('lista filtrando por estado', async () => {
       await join.execute({ userId: id(), tournamentId: t.id });
       const actor = { userId: organizer, roles: ['ORGANIZADOR'] };
-      expect(await list.execute(actor, t.id, 'pendiente')).toHaveLength(1);
-      expect(await list.execute(actor, t.id, 'aceptada')).toHaveLength(0);
+      expect((await list.execute(actor, t.id, { ...q, status: 'pendiente' })).items).toHaveLength(1);
+      expect((await list.execute(actor, t.id, { ...q, status: 'aceptada' })).items).toHaveLength(0);
+      expect((await list.execute(actor, t.id, q)).total).toBe(1);
+    });
+
+    it('sin estado no filtra y pasa página, límite, estado y búsqueda recortada', async () => {
+      const actor = { userId: organizer, roles: ['ORGANIZADOR'] };
+      await list.execute(actor, t.id, { page: 2, limit: 5 });
+      await list.execute(actor, t.id, { page: 1, limit: 10, status: 'rechazada', search: '  juan@  ' });
+      await list.execute(actor, t.id, { page: 1, limit: 10, search: '   ' });
+      expect(listing.calls[0]).toEqual({ tournamentId: t.id, criteria: { status: undefined, text: undefined }, page: { page: 2, limit: 5 } });
+      expect(listing.calls[1].criteria).toEqual({ status: 'rechazada', text: 'juan@' });
+      expect(listing.calls[2].criteria).toEqual({ status: undefined, text: undefined });
+    });
+
+    it('404 antes de autorizar si el torneo no existe', async () => {
+      await expect(list.execute({ userId: id(), roles: ['JUGADOR'] }, id(), q)).rejects.toBeInstanceOf(TournamentNotFoundError);
+      expect(listing.calls).toHaveLength(0);
     });
 
     it('resolver exige permiso sobre el torneo de la solicitud', async () => {

@@ -15,7 +15,7 @@ export function toPublicSupervisor(
     usuarioId: supervisor.userId,
     // Decidido (2026-11-25): el email se devuelve porque este presenter solo lo usan endpoints de
     // backoffice para gestores (ListSupervisors/AssignSupervisor exigen assertCanManage/organizador).
-    // oxlint-disable-next-line sprody/no-sensitive-in-presenter -- backoffice: solo gestores
+    // Por eso vive en un *-admin.presenter.ts: la regla admin-presenter-scope exige @Roles en el handler.
     email: supervisor.email,
     nombre: supervisor.name,
     apellido: supervisor.lastName,

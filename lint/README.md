@@ -21,8 +21,25 @@ justificación: `// oxlint-disable-next-line sprody/no-sql-interpolation -- cons
 dentro de un `*presenter.ts`.
 **Qué previene:** fuga de datos. El presenter define qué sale por la API; un token de invitación
 expuesto deja entrar a un torneo privado y un email expuesto es dato personal.
-**Cómo cumplirla:** no devolver esos campos. Si es necesario (por ejemplo, el propio usuario ve su
-email), desactivala en la línea explicando quién lo ve y por qué.
+**Excepción por nombre de archivo:** el `email` está permitido en los `*-admin.presenter.ts`, que son
+los presenters de backoffice (participantes, solicitudes, supervisores, roles de usuario). Los demás
+campos sensibles siguen prohibidos también ahí. La regla `admin-presenter-scope` se encarga de que
+esos presenters solo se usen en handlers con `@Roles`.
+**Cómo cumplirla:** no devolver esos campos. Si el email lo ven solo gestores, el presenter va en un
+`*-admin.presenter.ts`. Si lo ve el propio usuario (su sesión en `auth.presenter.ts`), no es un
+presenter de administración: se desactiva la regla en la línea explicando quién lo ve y por qué.
+
+### `sprody/admin-presenter-scope`
+**Qué marca:**
+- importar un `*-admin.presenter` fuera de un `*.controller.ts` (por ejemplo, desde un service o un
+  caso de uso);
+- usar una función de un `*-admin.presenter` dentro de un handler que no tenga `@Roles(...)`.
+
+**Qué previene:** que un presenter que devuelve emails termine en una ruta pública o sin control de
+roles por reutilizarlo. El `@Roles` es la primera barrera; la segunda es el `assertCanManage` (o
+equivalente) del caso de uso, que el lint no puede ver y se cubre con tests.
+**Limitación:** solo mira llamadas directas por nombre importado. No detecta el presenter si se pasa
+como callback (`items.map(toAdminX)`) dentro de un handler sin `@Roles`.
 
 ### `sprody/bounded-dto-fields`
 **Qué marca en un `*.dto.ts`:**

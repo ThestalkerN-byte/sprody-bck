@@ -17,7 +17,7 @@ import { ApiErrors } from '../swagger/api-errors.decorator.js';
 import { UpdateProfileDto } from './update-profile.dto.js';
 import { UpdateRolesDto } from './update-roles.dto.js';
 import { UserRolesResponseDto } from './user-roles.response.dto.js';
-import { toPublicUserRoles } from './user.presenter.js';
+import { toPublicUserRoles } from './user-admin.presenter.js';
 
 @ApiBearerAuth()
 @ApiTags('usuarios')

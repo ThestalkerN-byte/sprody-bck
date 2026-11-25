@@ -22,7 +22,6 @@ export function toAdminParticipant(row: ParticipantRow): AdminParticipant {
       id: row.user.id,
       nombre: row.user.firstName,
       apellido: row.user.lastName,
-      // oxlint-disable-next-line sprody/no-sensitive-in-presenter -- backoffice: solo gestores
       email: row.user.email,
     },
     fechaAlta: row.joinedAt.toISOString(),
