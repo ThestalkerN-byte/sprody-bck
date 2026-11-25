@@ -46,6 +46,20 @@ email), desactivala en la línea explicando quién lo ve y por qué.
 
 **Qué previene:** el guard ya es global. Repetirlo en una ruta hace que cada pedido cuente dos veces, y el límite real queda en la mitad del declarado.
 
+## `sprody/tournament-write-requires-lock`
+**Qué marca:** en `src/infrastructure/persistence/` (salvo `standings-writer.ts` y los specs), un `*.query(sql)` que hace `INSERT`, `UPDATE` o `DELETE` sobre `torneos`, `torneo_*`, `rondas`, `partidos`, `pronosticos` o `posiciones`, dentro de un método o función que no llama a `lockTournament` ni toma `FROM torneos WHERE id = $1 FOR [NO KEY] UPDATE`. Reconoce el SQL escrito en la llamada o en una constante del módulo.
+
+**Qué previene:** escrituras que se saltean el mutex por torneo y el bloqueo de torneo finalizado. Así aparecieron asignar o quitar supervisores, regenerar el link de invitación y crear solicitudes en un torneo ya cerrado, y una solicitud que se colaba entre el chequeo de "finalizado" y la finalización en paralelo (check-then-act fuera del lock).
+
+**Excepción documentada:** `PgTournamentRepository.create()`, porque el torneo se está creando en esa misma transacción. Está desactivada con un bloque `oxlint-disable`/`oxlint-enable` y su justificación.
+
+**Limitaciones:** no ve funciones flecha declaradas a nivel de módulo ni SQL armado en otro archivo. Tampoco sabe si la escritura de verdad necesita el lock: para eso está el test que finaliza un torneo y prueba cada caso de uso de escritura.
+
+## `sprody/lock-result-checked`
+**Qué marca:** `await lockTournament(...)` como sentencia suelta, sin usar lo que devuelve.
+
+**Qué previene:** `lockTournament` devuelve `false` si el torneo no existe. Ignorarlo deja escribir sin lock, apoyándose en que alguna FK falle más adelante. Usá `if (!(await lockTournament(...))) throw new TournamentNotFoundError()`.
+
 ## Reglas de oxlint activadas
 
 | Regla | Qué previene |

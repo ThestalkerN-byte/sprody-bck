@@ -55,6 +55,7 @@ function toFullCard(card: TournamentCard): PublicTournamentCard {
       : null,
     criterioDesempate: card.tieBreakCriterion,
     puestosConPremio: card.prizePlaces,
+    estado: card.status,
     deporteNombre: card.sportName,
     cantidadParticipantes: card.participantCount,
   };

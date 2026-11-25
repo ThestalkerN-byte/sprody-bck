@@ -4,7 +4,12 @@ import { TournamentCatalog } from '../../domain/tournament-join-request/tourname
 import { TournamentRepository } from '../../domain/tournament-join-request/tournament.repository.js';
 import { Tournament } from '../../domain/tournament/tournament.js';
 import { throwIfErrors } from '../auth/validation.js';
-import { PRIZE_LOCKED_MESSAGE, TournamentLockedError, TournamentNotFoundError } from './errors.js';
+import {
+  PRIZE_LOCKED_MESSAGE,
+  TournamentFinishedError,
+  TournamentLockedError,
+  TournamentNotFoundError,
+} from './errors.js';
 import { assertIsOrganizer, type TournamentActor } from './tournament-access.js';
 import { fieldErrors, type TournamentFields } from './tournament-fields.js';
 
@@ -27,6 +32,7 @@ export class UpdateTournament {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
     assertIsOrganizer(actor, tournament);
+    if (tournament.isFinished) throw new TournamentFinishedError();
 
     const changes = Object.fromEntries(
       Object.entries(command).filter(([, value]) => value !== undefined),

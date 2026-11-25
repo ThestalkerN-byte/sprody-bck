@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AlreadySupervisorError } from '../../application/tournaments/errors.js';
+import {
+  AlreadySupervisorError,
+  TournamentFinishedError,
+  TournamentNotFoundError,
+} from '../../application/tournaments/errors.js';
 import { TournamentSupervisor } from '../../domain/tournament-supervisor/tournamentSupervisor.js';
 import { PgTournamentSupervisorRepository } from './pg-tournament-supervisor.repository.js';
 
 const T = '88888888-8888-4888-8888-888888888888' as never;
 const U = '22222222-2222-4222-8222-222222222222' as never;
 const AT = new Date('2026-11-07T12:00:00.000Z');
+const LOCKED = { rows: [{ estado: 'activo' }] };
 
 function repoWith(client: { query: ReturnType<typeof vi.fn> }) {
   const db = {
@@ -16,18 +21,19 @@ function repoWith(client: { query: ReturnType<typeof vi.fn> }) {
 }
 
 describe('PgTournamentSupervisorRepository', () => {
-  it('add otorga el rol primero y luego inserta la asignación, en una transacción', async () => {
-    const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+  it('add bloquea el torneo, otorga el rol y luego inserta la asignación, en una transacción', async () => {
+    const client = { query: vi.fn().mockResolvedValueOnce(LOCKED).mockResolvedValue({ rows: [] }) };
     const { repo } = repoWith(client);
 
     await repo.add(new TournamentSupervisor(T, U, AT));
 
-    expect(client.query).toHaveBeenCalledTimes(2);
-    const [roleSql, roleParams] = client.query.mock.calls[0];
+    expect(client.query).toHaveBeenCalledTimes(3);
+    expect(client.query.mock.calls[0][0]).toContain('FROM torneos WHERE id = $1 FOR NO KEY UPDATE');
+    const [roleSql, roleParams] = client.query.mock.calls[1];
     expect(roleSql).toContain('INSERT INTO usuario_roles');
     expect(roleSql).toContain('ON CONFLICT DO NOTHING');
     expect(roleParams).toEqual([U]);
-    const [sql, params] = client.query.mock.calls[1];
+    const [sql, params] = client.query.mock.calls[2];
     expect(sql).toContain('INSERT INTO torneo_supervisores');
     expect(params).toEqual([T, U, AT]);
   });
@@ -35,6 +41,7 @@ describe('PgTournamentSupervisorRepository', () => {
   it('add traduce la violación de unicidad a AlreadySupervisorError', async () => {
     const client = {
       query: vi.fn()
+        .mockResolvedValueOnce(LOCKED)
         .mockResolvedValueOnce({ rows: [] })
         .mockRejectedValueOnce(Object.assign(new Error('dup'), { code: '23505' })),
     };
@@ -59,14 +66,31 @@ describe('PgTournamentSupervisorRepository', () => {
     expect(await repo.findByUserId(U)).toBeNull();
   });
 
-  it('remove informa por rowCount', async () => {
-    const { repo, db } = repoWith({ query: vi.fn() });
-    db.query.mockResolvedValueOnce({ rowCount: 1 }).mockResolvedValueOnce({ rowCount: 0 });
+  it('add y remove rechazan un torneo finalizado o inexistente bajo el lock', async () => {
+    const finished = { query: vi.fn().mockResolvedValue({ rows: [{ estado: 'finalizado' }] }) };
+    await expect(repoWith(finished).repo.add(new TournamentSupervisor(T, U, AT))).rejects.toBeInstanceOf(
+      TournamentFinishedError,
+    );
+    await expect(repoWith(finished).repo.remove(T, U)).rejects.toBeInstanceOf(TournamentFinishedError);
+    const missing = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    await expect(repoWith(missing).repo.remove(T, U)).rejects.toBeInstanceOf(TournamentNotFoundError);
+  });
+
+  it('remove bloquea el torneo e informa por rowCount', async () => {
+    const client = {
+      query: vi.fn()
+        .mockResolvedValueOnce(LOCKED)
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce(LOCKED)
+        .mockResolvedValueOnce({ rowCount: 0 }),
+    };
+    const { repo } = repoWith(client);
 
     expect(await repo.remove(T, U)).toBe(true);
     expect(await repo.remove(T, U)).toBe(false);
-    expect(db.query.mock.calls[0][0]).toContain('DELETE FROM torneo_supervisores');
-    expect(db.query.mock.calls[0][1]).toEqual([T, U]);
+    expect(client.query.mock.calls[0][0]).toContain('FOR NO KEY UPDATE');
+    expect(client.query.mock.calls[1][0]).toContain('DELETE FROM torneo_supervisores');
+    expect(client.query.mock.calls[1][1]).toEqual([T, U]);
   });
 
   it('listByTournament hace JOIN con usuarios, ordena por asignado_en y mapea', async () => {

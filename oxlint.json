@@ -19,7 +19,9 @@
     "sprody/no-sensitive-in-presenter": "error",
     "sprody/bounded-dto-fields": "error",
     "sprody/route-requires-throttle": "error",
-    "sprody/no-local-throttler-guard": "error"
+    "sprody/no-local-throttler-guard": "error",
+    "sprody/tournament-write-requires-lock": "error",
+    "sprody/lock-result-checked": "error"
   },
   "overrides": [
     {

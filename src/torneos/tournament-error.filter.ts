@@ -2,6 +2,13 @@ import { ArgumentsHost, Catch, ExceptionFilter } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   AlreadyParticipantError,
+  ParticipantExpelledError,
+  CannotLeaveStartedTournamentError,
+  CannotRemoveOrganizerError,
+  ParticipantNotFoundError,
+  TournamentAlreadyFinishedError,
+  TournamentFinishedError,
+  TournamentHasPendingMatchesError,
   DuplicateTeamError,
   NotAllowedToPredictForOthersError,
   NotTournamentParticipantError,
@@ -58,7 +65,8 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof SupervisorNotFoundError ||
     error instanceof TeamNotFoundError ||
     error instanceof RoundNotFoundError ||
-    error instanceof MatchNotFoundError
+    error instanceof MatchNotFoundError ||
+    error instanceof ParticipantNotFoundError
   ) {
     return [404, 'Not Found'];
   }
@@ -87,7 +95,13 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof TeamAlreadyPlaysInRoundError ||
     error instanceof MatchNotEditableError ||
     error instanceof PredictionClosedError ||
-    error instanceof ResultNotAllowedError
+    error instanceof ResultNotAllowedError ||
+    error instanceof CannotRemoveOrganizerError ||
+    error instanceof CannotLeaveStartedTournamentError ||
+    error instanceof TournamentFinishedError ||
+    error instanceof TournamentAlreadyFinishedError ||
+    error instanceof TournamentHasPendingMatchesError ||
+    error instanceof ParticipantExpelledError
   ) {
     return [409, 'Conflict'];
   }

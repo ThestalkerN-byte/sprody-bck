@@ -80,4 +80,8 @@ export class TournamentResponseDto {
   /** Cantidad de puestos que reciben premio. */
   @ApiProperty({ example: 3 })
   puestosConPremio!: number;
+
+  /** Estado: 'activo' o 'finalizado'. Un torneo finalizado no admite más cambios (es definitivo). */
+  @ApiProperty({ enum: ['activo', 'finalizado'], example: 'activo' })
+  estado!: string;
 }

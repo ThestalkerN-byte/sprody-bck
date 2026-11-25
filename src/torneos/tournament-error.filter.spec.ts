@@ -27,6 +27,12 @@ import {
   RoundNotFoundError,
   TeamAlreadyPlaysInRoundError,
   TeamNotFoundError,
+  ParticipantNotFoundError,
+  CannotRemoveOrganizerError,
+  CannotLeaveStartedTournamentError,
+  TournamentFinishedError,
+  TournamentAlreadyFinishedError,
+  TournamentHasPendingMatchesError,
 } from '../application/tournaments/errors.js';
 import { TournamentErrorFilter } from './tournament-error.filter.js';
 
@@ -58,6 +64,12 @@ describe('TournamentErrorFilter', () => {
     [new TeamNotFoundError(), 404],
     [new RoundNotFoundError(), 404],
     [new MatchNotFoundError(), 404],
+    [new ParticipantNotFoundError(), 404],
+    [new CannotRemoveOrganizerError(), 409],
+    [new CannotLeaveStartedTournamentError(), 409],
+    [new TournamentFinishedError(), 409],
+    [new TournamentAlreadyFinishedError(), 409],
+    [new TournamentHasPendingMatchesError(), 409],
     [new NotAllowedToViewTournamentError(), 403],
     [new NotTournamentParticipantError(), 403],
     [new NotAllowedToPredictForOthersError(), 403],

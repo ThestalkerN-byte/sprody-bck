@@ -18,6 +18,7 @@ const card: TournamentCard = {
   predictionDeadline: new Date('2027-01-01T00:00:00.000Z'),
   tieBreakCriterion: 'puntos_aciertos_fecha',
   prizePlaces: 0,
+  status: 'activo',
   sportName: 'Fútbol',
   participantCount: 4,
   viewerIsMember: true,
@@ -42,6 +43,7 @@ describe('toTournamentPage', () => {
       fechaLimitePronosticos: '2027-01-01T00:00:00.000Z',
       criterioDesempate: 'puntos_aciertos_fecha',
       puestosConPremio: 0,
+      estado: 'activo',
       deporteNombre: 'Fútbol',
       cantidadParticipantes: 4,
     });

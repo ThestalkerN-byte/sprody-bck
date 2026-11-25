@@ -9,7 +9,7 @@ import { TournamentSupervisorRepository } from '../../domain/tournament-join-req
 import {
   NotAllowedToPredictForOthersError,
   NotTournamentParticipantError,
-  TournamentNotFoundError,
+  TournamentFinishedError, TournamentNotFoundError,
 } from './errors.js';
 import { predictionWindowGuard } from './prediction-guards.js';
 import { type TournamentActor } from './tournament-access.js';
@@ -44,6 +44,7 @@ export class UpsertPrediction {
   ): Promise<PredictionView> {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
+    if (tournament.isFinished) throw new TournamentFinishedError();
 
     const target = input.userId ?? actor.userId;
     if (target !== actor.userId && !(await this.supervisors.isSupervisorOf(tournament.id, actor.userId))) {
