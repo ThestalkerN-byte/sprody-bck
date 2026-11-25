@@ -8,6 +8,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  Matches,
   MaxLength,
   Min,
   ValidateIf,
@@ -16,6 +17,10 @@ import {
   CRITERIOS_DESEMPATE,
   FORMATOS,
   VISIBILIDADES,
+  SAFE_MULTI_LINE,
+  SAFE_SINGLE_LINE,
+  UNSAFE_TEXT_MESSAGE,
+  blankToNull,
   trimString,
 } from './create-tournament.dto.js';
 
@@ -28,10 +33,14 @@ export class UpdateTournamentDto {
   @IsString({ message: 'Debe ser un texto' })
   @IsNotEmpty({ message: 'Es obligatorio' })
   @MaxLength(150, { message: 'Supera el máximo de 150 caracteres' })
+  @Matches(SAFE_SINGLE_LINE, { message: UNSAFE_TEXT_MESSAGE })
   nombre?: string;
 
   /** Deporte del torneo; debe existir y estar disponible. */
-  @ApiPropertyOptional({ format: 'uuid', example: '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    example: '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e',
+  })
   @ValidateIf((_, value) => value !== undefined)
   @IsUUID(undefined, { message: 'No es válido' })
   deporteId?: string;
@@ -64,28 +73,44 @@ export class UpdateTournamentDto {
   ciudad?: string | null;
 
   /** Complejo o predio sede del torneo (máximo 150 caracteres). Enviar null para vaciarlo. */
-  @ApiPropertyOptional({ maxLength: 150, example: 'Complejo Los Pinos', nullable: true })
+  @ApiPropertyOptional({
+    maxLength: 150,
+    example: 'Complejo Los Pinos',
+    nullable: true,
+  })
   @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsString({ message: 'Debe ser un texto' })
   @MaxLength(150, { message: 'Supera el máximo de 150 caracteres' })
   complejo?: string | null;
 
-  /** Descripción del torneo (máximo 500 caracteres). Enviar null para vaciarla. */
-  @ApiPropertyOptional({ maxLength: 500, example: 'Torneo de verano entre amigos', nullable: true })
+  /** Descripción del torneo (máximo 500 caracteres). Enviar null, "" o solo espacios para vaciarla. */
+  @ApiPropertyOptional({
+    maxLength: 500,
+    example: 'Torneo de verano entre amigos',
+    nullable: true,
+  })
+  @Transform(blankToNull)
   @ValidateIf((_, value) => value !== undefined && value !== null)
-  @Transform(trimString)
   @IsString({ message: 'Debe ser un texto' })
   @MaxLength(500, { message: 'Supera el máximo de 500 caracteres' })
+  @Matches(SAFE_MULTI_LINE, { message: UNSAFE_TEXT_MESSAGE })
   descripcion?: string | null;
 
   /** Fecha límite (ISO 8601, debe ser futura) para cargar pronósticos. Enviar null para vaciarlo. */
-  @ApiPropertyOptional({ format: 'date-time', example: '2026-12-01T12:00:00Z', nullable: true })
+  @ApiPropertyOptional({
+    format: 'date-time',
+    example: '2026-12-01T12:00:00Z',
+    nullable: true,
+  })
   @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsDateString({}, { message: 'Debe ser una fecha ISO válida' })
   fechaLimitePronosticos?: string | null;
 
   /** Criterio de desempate de la tabla. */
-  @ApiPropertyOptional({ enum: CRITERIOS_DESEMPATE, example: 'puntos_aciertos_fecha' })
+  @ApiPropertyOptional({
+    enum: CRITERIOS_DESEMPATE,
+    example: 'puntos_aciertos_fecha',
+  })
   @ValidateIf((_, value) => value !== undefined)
   @IsIn(CRITERIOS_DESEMPATE, { message: 'No es válido' })
   criterioDesempate?: (typeof CRITERIOS_DESEMPATE)[number];

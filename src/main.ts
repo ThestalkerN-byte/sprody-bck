@@ -9,13 +9,21 @@ import { UserErrorFilter } from './usuarios/user-error.filter.js';
 import { AuthErrorFilter } from './auth/auth-error.filter.js';
 import { validationExceptionFactory } from './auth/validation-exception.js';
 import { loadAuthConfig } from './infrastructure/security/auth.config.js';
+import { parseTrustProxy } from './infrastructure/http/trust-proxy.js';
+import { type NestExpressApplication } from '@nestjs/platform-express';
 
 async function bootstrap() {
   const authConfig = loadAuthConfig();
-  const app = await NestFactory.create(AppModule, {
+  // Se valida antes de levantar la app: un valor inválido (o 'true') corta el arranque.
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     instrument: ObserveInstrument,
   });
   app.enableShutdownHooks();
+  if (trustProxy !== undefined) {
+    // Necesario para que el límite de pedidos por IP use la IP real del cliente detrás de un proxy.
+    app.set('trust proxy', trustProxy);
+  }
   app.use(cookieParser());
   app.enableCors({
     origin: authConfig.frontendOrigin,

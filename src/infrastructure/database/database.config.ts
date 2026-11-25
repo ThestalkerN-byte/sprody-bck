@@ -5,6 +5,8 @@ export interface DatabaseConfig {
   user: string;
   password: string;
   poolMax: number;
+  /** Tiempo máximo por consulta (ms); corta queries pesadas (DoS). */
+  statementTimeoutMs: number;
 }
 
 const REQUIRED_KEYS = [
@@ -34,12 +36,28 @@ export function loadDatabaseConfig(
     throw new Error('DB_POOL_MAX debe ser un entero mayor a 0');
   }
 
+  const statementTimeoutMs = env.DB_STATEMENT_TIMEOUT_MS?.trim()
+    ? Number(env.DB_STATEMENT_TIMEOUT_MS)
+    : 5000;
+  if (!Number.isInteger(statementTimeoutMs) || statementTimeoutMs < 1) {
+    throw new Error('DB_STATEMENT_TIMEOUT_MS debe ser un entero mayor a 0');
+  }
+
   return {
-    host: env.DB_HOST!.trim(),
+    host: requiredValue(env, 'DB_HOST'),
     port,
-    database: env.DB_NAME!.trim(),
-    user: env.DB_USER!.trim(),
+    database: requiredValue(env, 'DB_NAME'),
+    user: requiredValue(env, 'DB_USER'),
     password: env.DB_PASSWORD ?? '',
     poolMax,
+    statementTimeoutMs,
   };
+}
+
+/** Lee una clave ya validada en REQUIRED_KEYS (sin non-null assertion). */
+function requiredValue(
+  env: NodeJS.ProcessEnv,
+  key: (typeof REQUIRED_KEYS)[number],
+): string {
+  return (env[key] ?? '').trim();
 }

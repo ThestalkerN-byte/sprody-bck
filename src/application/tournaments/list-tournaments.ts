@@ -4,6 +4,7 @@ import { TournamentRepository } from '../../domain/tournament-join-request/tourn
 import { type Page } from '../../domain/shared/pagination.js';
 import {
   type TournamentCard,
+  type TournamentListItem,
   type TournamentSearchCriteria,
 } from '../../domain/tournament/tournament-search.js';
 import { NotAuthenticatedError } from '../auth/errors.js';
@@ -19,16 +20,17 @@ export interface ListTournamentsQuery {
   visibility?: TournamentVisibility;
   /** Solo torneos donde el actor es organizador, supervisor o participante. */
   onlyMine?: boolean;
-  /** Todos los torneos sin restricción de pertenencia; solo SADMIN. */
+  /** Todos los torneos con todos sus datos; solo SADMIN. */
   all?: boolean;
 }
 
 /**
  * Lista torneos para la grilla.
- * - Explorar (sin `onlyMine` ni `all`): públicos y privados (los privados se muestran
- *   para poder solicitar ingreso); no requiere sesión.
- * - `onlyMine`: requiere sesión; torneos del actor.
- * - `all`: requiere sesión y rol SADMIN.
+ * - Explorar (sin `onlyMine` ni `all`): públicos y privados; no requiere sesión. Un privado del
+ *   que el usuario no es miembro se devuelve reducido (id, nombre, deporte, visibilidad,
+ *   participantes): alcanza para pedir ingreso sin exponer organizador ni datos del grupo.
+ * - `onlyMine`: requiere sesión; torneos del actor, completos.
+ * - `all`: requiere sesión y rol SADMIN; todos los torneos completos (acceso total).
  * `onlyMine` y `all` son excluyentes (400).
  */
 export class ListTournaments {
@@ -37,16 +39,16 @@ export class ListTournaments {
   async execute(
     actor: TournamentActor | null,
     query: ListTournamentsQuery,
-  ): Promise<Page<TournamentCard>> {
+  ): Promise<Page<TournamentListItem>> {
     if (query.onlyMine && query.all) {
       throwIfErrors([
         { field: 'todos', message: 'No se puede combinar con soloMisTorneos' },
       ]);
     }
-    if ((query.onlyMine || query.all) && !actor) {
+    if (!actor && (query.onlyMine || query.all)) {
       throw new NotAuthenticatedError();
     }
-    if (query.all && !actor!.roles.includes('SADMIN')) {
+    if (query.all && !actor?.roles.includes('SADMIN')) {
       throw new NotAllowedToListAllTournamentsError();
     }
 
@@ -55,8 +57,37 @@ export class ListTournaments {
       text: text ? text : undefined,
       sportId: query.sportId,
       visibility: query.visibility,
-      memberUserId: query.onlyMine ? actor!.userId : undefined,
+      memberUserId: query.onlyMine ? actor?.userId : undefined,
+      viewerUserId: actor?.userId,
     };
-    return this.tournaments.search(criteria, { page: query.page, limit: query.limit });
+    const page = await this.tournaments.search(criteria, {
+      page: query.page,
+      limit: query.limit,
+    });
+    const fullAccess = query.all === true;
+    return {
+      ...page,
+      items: page.items.map((card) => toListItem(card, fullAccess)),
+    };
   }
+}
+
+function toListItem(
+  card: TournamentCard,
+  fullAccess: boolean,
+): TournamentListItem {
+  if (fullAccess || card.visibility === 'publico' || card.viewerIsMember) {
+    return { kind: 'full', card };
+  }
+  return {
+    kind: 'restricted',
+    card: {
+      id: card.id,
+      name: card.name,
+      sportId: card.sportId,
+      sportName: card.sportName,
+      visibility: card.visibility,
+      participantCount: card.participantCount,
+    },
+  };
 }

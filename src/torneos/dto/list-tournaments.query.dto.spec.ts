@@ -3,9 +3,15 @@ import { validate } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { ListTournamentsQueryDto } from './list-tournaments.query.dto.js';
 
-const parse = (plain: object) => plainToInstance(ListTournamentsQueryDto, plain);
+const parse = (plain: object) =>
+  plainToInstance(ListTournamentsQueryDto, plain);
 const errors = async (plain: object) =>
-  (await validate(parse(plain), { whitelist: true, forbidNonWhitelisted: true })).map((e) => e.property);
+  (
+    await validate(parse(plain), {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    })
+  ).map((e) => e.property);
 
 describe('ListTournamentsQueryDto', () => {
   it('aplica defaults page=1 y limit=12', async () => {
@@ -26,14 +32,20 @@ describe('ListTournamentsQueryDto', () => {
     expect(await errors({ limit: '51' })).toEqual(['limit']);
     expect(await errors({ page: '0' })).toEqual(['page']);
     expect(await errors({ page: 'abc' })).toEqual(['page']);
-    expect(await errors({ page: '10001' })).toEqual(['page']);
+    expect(await errors({ page: '201' })).toEqual(['page']);
+    expect(await errors({ page: '200' })).toEqual([]);
     expect(await errors({ page: '1.5' })).toEqual(['page']);
   });
 
   it('valida deporteId y tipo', async () => {
     expect(await errors({ deporteId: 'x' })).toEqual(['deporteId']);
     expect(await errors({ tipo: 'otro' })).toEqual(['tipo']);
-    expect(await errors({ tipo: 'privado', deporteId: '55555555-5555-4555-8555-555555555555' })).toEqual([]);
+    expect(
+      await errors({
+        tipo: 'privado',
+        deporteId: '55555555-5555-4555-8555-555555555555',
+      }),
+    ).toEqual([]);
   });
 
   it('parsea booleanos estrictos', async () => {
@@ -49,6 +61,8 @@ describe('ListTournamentsQueryDto', () => {
     expect(parse({ busqueda: '   ' }).busqueda).toBeUndefined();
     expect(await errors({ busqueda: '   ' })).toEqual([]);
     expect(await errors({ busqueda: 'a' })).toEqual(['busqueda']);
+    expect(await errors({ busqueda: 'ab' })).toEqual(['busqueda']);
+    expect(await errors({ busqueda: 'abc' })).toEqual([]);
     expect(await errors({ busqueda: 'a'.repeat(101) })).toEqual(['busqueda']);
     expect(await errors({ busqueda: ['a', 'b'] })).toEqual(['busqueda']);
   });

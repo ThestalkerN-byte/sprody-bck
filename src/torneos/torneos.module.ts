@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { ListTournaments } from '../application/tournaments/list-tournaments.js';
+import { ListStandings } from '../application/tournaments/list-standings.js';
+import { StandingRepository } from '../domain/standing/standing.repository.js';
+import { PgStandingRepository } from '../infrastructure/persistence/pg-standing.repository.js';
 import { CreateTournament } from '../application/tournaments/create-tournament.js';
 import { UpdateTournament } from '../application/tournaments/update-tournament.js';
 import { GenerateInvitationLink } from '../application/tournaments/generate-invitation-link.js';
@@ -29,14 +33,41 @@ import { PgTournamentSupervisorRepository } from '../infrastructure/persistence/
 import { TorneosController } from './torneos.controller.js';
 
 @Module({
-  imports: [DatabaseModule, AuthModule],
+  // El ThrottlerGuard solo se aplica con @UseGuards en GET /torneos y GET /torneos/:id/posiciones (no es global).
+  imports: [
+    DatabaseModule,
+    AuthModule,
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
+  ],
   controllers: [TorneosController],
   providers: [
     { provide: Clock, useFactory: () => new SystemClock() },
     { provide: TournamentRepository, useClass: PgTournamentRepository },
     { provide: TournamentCatalog, useClass: PgTournamentCatalog },
-    { provide: TournamentParticipantRepository, useClass: PgTournamentParticipantRepository },
-    { provide: TournamentSupervisorRepository, useClass: PgTournamentSupervisorRepository },
+    { provide: StandingRepository, useClass: PgStandingRepository },
+    {
+      provide: ListStandings,
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+        p: TournamentParticipantRepository,
+        r: StandingRepository,
+      ) => new ListStandings(t, s, p, r),
+      inject: [
+        TournamentRepository,
+        TournamentSupervisorRepository,
+        TournamentParticipantRepository,
+        StandingRepository,
+      ],
+    },
+    {
+      provide: TournamentParticipantRepository,
+      useClass: PgTournamentParticipantRepository,
+    },
+    {
+      provide: TournamentSupervisorRepository,
+      useClass: PgTournamentSupervisorRepository,
+    },
     { provide: UserRepository, useClass: PgUserRepository },
     { provide: JoinRequestRepository, useClass: PgJoinRequestRepository },
     {
@@ -47,7 +78,12 @@ import { TorneosController } from './torneos.controller.js';
         r: JoinRequestRepository,
         c: Clock,
       ) => new JoinTournament(t, p, r, c),
-      inject: [TournamentRepository, TournamentParticipantRepository, JoinRequestRepository, Clock],
+      inject: [
+        TournamentRepository,
+        TournamentParticipantRepository,
+        JoinRequestRepository,
+        Clock,
+      ],
     },
     {
       provide: ListJoinRequests,
@@ -56,7 +92,11 @@ import { TorneosController } from './torneos.controller.js';
         s: TournamentSupervisorRepository,
         r: JoinRequestRepository,
       ) => new ListJoinRequests(t, s, r),
-      inject: [TournamentRepository, TournamentSupervisorRepository, JoinRequestRepository],
+      inject: [
+        TournamentRepository,
+        TournamentSupervisorRepository,
+        JoinRequestRepository,
+      ],
     },
     {
       provide: ResolveJoinRequest,
@@ -66,11 +106,17 @@ import { TorneosController } from './torneos.controller.js';
         r: JoinRequestRepository,
         c: Clock,
       ) => new ResolveJoinRequest(t, s, r, c),
-      inject: [TournamentRepository, TournamentSupervisorRepository, JoinRequestRepository, Clock],
+      inject: [
+        TournamentRepository,
+        TournamentSupervisorRepository,
+        JoinRequestRepository,
+        Clock,
+      ],
     },
     {
       provide: GenerateInvitationLink,
-      useFactory: (t: TournamentRepository, k: TokenIssuer) => new GenerateInvitationLink(t, k),
+      useFactory: (t: TournamentRepository, k: TokenIssuer) =>
+        new GenerateInvitationLink(t, k),
       inject: [TournamentRepository, TokenIssuer],
     },
     {
@@ -93,18 +139,27 @@ import { TorneosController } from './torneos.controller.js';
         u: UserRepository,
         c: Clock,
       ) => new AssignSupervisor(t, s, u, c),
-      inject: [TournamentRepository, TournamentSupervisorRepository, UserRepository, Clock],
+      inject: [
+        TournamentRepository,
+        TournamentSupervisorRepository,
+        UserRepository,
+        Clock,
+      ],
     },
     {
       provide: RemoveSupervisor,
-      useFactory: (t: TournamentRepository, s: TournamentSupervisorRepository) =>
-        new RemoveSupervisor(t, s),
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+      ) => new RemoveSupervisor(t, s),
       inject: [TournamentRepository, TournamentSupervisorRepository],
     },
     {
       provide: ListSupervisors,
-      useFactory: (t: TournamentRepository, s: TournamentSupervisorRepository) =>
-        new ListSupervisors(t, s),
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+      ) => new ListSupervisors(t, s),
       inject: [TournamentRepository, TournamentSupervisorRepository],
     },
     {

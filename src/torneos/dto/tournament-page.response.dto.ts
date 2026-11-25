@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, getSchemaPath, ApiExtraModels } from '@nestjs/swagger';
 import { PaginationMetaResponseDto } from '../../swagger/pagination-meta.response.dto.js';
 import { TournamentResponseDto } from './tournament.response.dto.js';
 
@@ -24,9 +24,43 @@ export class TournamentCardResponseDto extends TournamentResponseDto {
  */
 export class TournamentPageMetaResponseDto extends PaginationMetaResponseDto {}
 
+/**
+ * Torneo privado visto por alguien que no es miembro: solo lo necesario para pedir ingreso.
+ * No incluye organizador, descripción, ciudad, complejo ni plantilla.
+ */
+export class RestrictedTournamentCardResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Prode de la oficina' })
+  nombre!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  deporteId!: string;
+
+  @ApiProperty({ example: 'Fútbol' })
+  deporteNombre!: string;
+
+  @ApiProperty({ example: 'privado' })
+  visibilidad!: string;
+
+  @ApiProperty({ example: 8 })
+  cantidadParticipantes!: number;
+}
+
+@ApiExtraModels(TournamentCardResponseDto, RestrictedTournamentCardResponseDto)
 export class TournamentPageResponseDto {
-  @ApiProperty({ type: [TournamentCardResponseDto] })
-  data!: TournamentCardResponseDto[];
+  /** Tarjeta completa, o reducida si es un privado del que el usuario no es miembro (salvo `todos=true`). */
+  @ApiProperty({
+    type: 'array',
+    items: {
+      oneOf: [
+        { $ref: getSchemaPath(TournamentCardResponseDto) },
+        { $ref: getSchemaPath(RestrictedTournamentCardResponseDto) },
+      ],
+    },
+  })
+  data!: (TournamentCardResponseDto | RestrictedTournamentCardResponseDto)[];
 
   @ApiProperty({ type: TournamentPageMetaResponseDto })
   meta!: TournamentPageMetaResponseDto;

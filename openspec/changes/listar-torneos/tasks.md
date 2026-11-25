@@ -20,3 +20,15 @@
 
 ## 5. Tests
 - [x] 5.1 DTO, caso de uso, repo, presenter, guard, controller y e2e
+
+## 6. Ajustes por revisión de seguridad
+- [x] 6.1 Tarjeta reducida para privados de no miembros; `todos=true` devuelve completo (test que lo compara con Explorar)
+- [x] 6.2 `search` devuelve la proyección `TournamentCard` (sin entidad ni token) en una sola consulta con `count(*) OVER()`
+- [x] 6.3 `findById`/`findByInvitationToken` con SQL literal (sin `${column}`)
+- [x] 6.4 `page` máx. 200, `busqueda` mín. 3, throttler 60/min, `statement_timeout` configurable
+- [x] 6.5 `nombre`/`descripcion` sin caracteres de control ni bidi; descripción vacía → null
+- [x] 6.6 Usuario con cambio de contraseña pendiente = anónimo en `@OptionalAuth`
+- [x] 6.7 Sin `actor!`; reglas de lint propias (`lint/sprody-plugin.mjs`) y `npm run lint` usando `oxlint.json`
+- [x] 6.8 `@MaxLength` en contraseñas y token de recuperación
+- [ ] 6.9 Decidir si el listado de supervisores debe exponer el email (`TODO(decision)` en `supervisor.presenter.ts`)
+

@@ -59,4 +59,55 @@ describe('GET /torneos (e2e)', () => {
   it('limit fuera de rango responde 400', async () => {
     await request(app.getHttpServer()).get('/torneos?limit=500').expect(400);
   });
+
+  it('un privado visto por anónimo sale reducido: sin organizador, descripción ni ubicación', async () => {
+    search.mockResolvedValue({
+      items: [
+        {
+          id: '88888888-8888-4888-8888-888888888888',
+          organizerId: '22222222-2222-4222-8222-222222222222',
+          sportId: '55555555-5555-4555-8555-555555555555',
+          templateId: null,
+          name: 'Prode oficina',
+          description: 'Solo para el equipo',
+          roundCount: 3,
+          format: 'liga',
+          visibility: 'privado',
+          city: 'Rosario',
+          venue: 'Club',
+          predictionDeadline: null,
+          tieBreakCriterion: 'puntos_aciertos_fecha',
+          prizePlaces: 0,
+          sportName: 'Fútbol',
+          participantCount: 5,
+          viewerIsMember: false,
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 12,
+    });
+    const res = await request(app.getHttpServer()).get('/torneos').expect(200);
+    expect(res.body.data[0]).toEqual({
+      id: '88888888-8888-4888-8888-888888888888',
+      nombre: 'Prode oficina',
+      deporteId: '55555555-5555-4555-8555-555555555555',
+      deporteNombre: 'Fútbol',
+      visibilidad: 'privado',
+      cantidadParticipantes: 5,
+    });
+  });
+
+  it('busqueda de 2 caracteres responde 400 y page mayor a 200 responde 400', async () => {
+    await request(app.getHttpServer()).get('/torneos?busqueda=ab').expect(400);
+    await request(app.getHttpServer()).get('/torneos?page=201').expect(400);
+  });
+
+  it('limita los pedidos por IP: el 61.º en un minuto responde 429', async () => {
+    const server = app.getHttpServer();
+    for (let i = 0; i < 60; i++) {
+      await request(server).get('/torneos').expect(200);
+    }
+    await request(server).get('/torneos').expect(429);
+  });
 });

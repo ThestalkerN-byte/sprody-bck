@@ -101,3 +101,9 @@ export class NotAllowedToListAllTournamentsError extends TournamentApplicationEr
     super('Solo un SADMIN puede ver todos los torneos');
   }
 }
+
+export class NotAllowedToViewStandingsError extends TournamentApplicationError {
+  constructor() {
+    super('No tenés acceso a las posiciones de este torneo');
+  }
+}
