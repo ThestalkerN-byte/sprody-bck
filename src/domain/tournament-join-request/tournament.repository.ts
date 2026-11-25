@@ -10,6 +10,8 @@ export interface TournamentUsage {
   participants: boolean;
   teams: boolean;
   matches: boolean;
+  /** Algún partido ya jugado: desde ahí no se cambian premios (D8). */
+  playedMatches: boolean;
 }
 
 export abstract class TournamentRepository {
@@ -21,12 +23,21 @@ export abstract class TournamentRepository {
   /**
    * Guarda el torneo editado. `rounds` indica el cambio de cantidad de rondas
    * (de `from` a `to`); agregar o borrar rondas va en la misma transacción.
+   * Si cambian los puestos con premio, revalida que no haya partidos jugados y recalcula
+   * `posiciones.recibe_premio` en la misma transacción.
    */
   abstract update(
     tournament: Tournament,
     rounds: { from: number; to: number } | null,
   ): Promise<void>;
   abstract usage(tournamentId: UUID): Promise<TournamentUsage>;
+  /**
+   * Pasa el torneo a 'finalizado' (definitivo), bajo el lock del torneo. En la misma transacción
+   * rechaza las solicitudes de ingreso pendientes (resueltas por `resolverId`). Un torneo sin
+   * partidos también se puede finalizar (decisión de producto). Lanza TournamentNotFoundError,
+   * TournamentAlreadyFinishedError o TournamentHasPendingMatchesError.
+   */
+  abstract finish(tournamentId: UUID, resolverId: UUID): Promise<void>;
   /** Listado paginado para la grilla, ordenado por creación (más nuevo primero). */
   abstract search(
     criteria: TournamentSearchCriteria,

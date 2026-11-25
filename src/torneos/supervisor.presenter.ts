@@ -13,8 +13,9 @@ export function toPublicSupervisor(
 ): PublicSupervisor {
   return {
     usuarioId: supervisor.userId,
-    // TODO(decision): ¿el listado de supervisores debe exponer el email? Pendiente de definir con el usuario.
-    // oxlint-disable-next-line sprody/no-sensitive-in-presenter -- pendiente de decisión (ver TODO)
+    // Decidido (2026-11-25): el email se devuelve porque este presenter solo lo usan endpoints de
+    // backoffice para gestores (ListSupervisors/AssignSupervisor exigen assertCanManage/organizador).
+    // oxlint-disable-next-line sprody/no-sensitive-in-presenter -- backoffice: solo gestores
     email: supervisor.email,
     nombre: supervisor.name,
     apellido: supervisor.lastName,

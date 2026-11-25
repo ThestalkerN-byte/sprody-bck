@@ -18,7 +18,10 @@
     "sprody/no-sql-interpolation": "error",
     "sprody/no-sensitive-in-presenter": "error",
     "sprody/bounded-dto-fields": "error",
-    "sprody/optional-auth-requires-throttle": "error"
+    "sprody/route-requires-throttle": "error",
+    "sprody/no-local-throttler-guard": "error",
+    "sprody/tournament-write-requires-lock": "error",
+    "sprody/lock-result-checked": "error"
   },
   "overrides": [
     {

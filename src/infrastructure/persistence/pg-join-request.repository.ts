@@ -8,9 +8,15 @@ import {
   toTournamentJoinRequestModel,
   type TournamentJoinRequestModel,
 } from '../../domain/tournament-join-request/tournamentJoinRequest.model.js';
-import { JoinRequestAlreadyPendingError } from '../../application/tournaments/errors.js';
+import {
+  JoinRequestAlreadyPendingError,
+  TournamentNotFoundError,
+} from '../../application/tournaments/errors.js';
 import { ConnectionManager } from '../database/connectionManager.js';
 import { isUniqueViolation } from './pg-errors.js';
+import { syncParticipantStanding } from './standings-writer.js';
+import { lockTournament } from './tournament-lock.js';
+import { assertNotExpelled } from './pg-tournament-participant.repository.js';
 
 const COLUMNS = `id, torneo_id, usuario_id, estado, solicitada_en, resuelta_en, resuelta_por`;
 
@@ -20,17 +26,26 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
     super();
   }
 
+  /**
+   * Bajo el lock del torneo: una finalización en paralelo no puede dejar una solicitud pendiente
+   * en un torneo cerrado (lockTournament lanza TournamentFinishedError), y un expulsado no puede
+   * volver a pedir el ingreso (ParticipantExpelledError).
+   */
   async insert(request: TournamentJoinRequest): Promise<TournamentJoinRequest> {
     const row = toTournamentJoinRequestModel(request);
     try {
-      const result = await this.db.query<TournamentJoinRequestModel>(
-        // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
-        `INSERT INTO torneo_solicitudes (id, torneo_id, usuario_id, estado, solicitada_en)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING ${COLUMNS}`,
-        [row.id, row.torneo_id, row.usuario_id, row.estado, row.solicitada_en],
-      );
-      return toTournamentJoinRequest(result.rows[0]);
+      return await this.db.withTransaction(async (client) => {
+        if (!(await lockTournament(client, row.torneo_id))) throw new TournamentNotFoundError();
+        await assertNotExpelled(client, row.torneo_id, row.usuario_id);
+        const result = await client.query<TournamentJoinRequestModel>(
+          // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
+          `INSERT INTO torneo_solicitudes (id, torneo_id, usuario_id, estado, solicitada_en)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING ${COLUMNS}`,
+          [row.id, row.torneo_id, row.usuario_id, row.estado, row.solicitada_en],
+        );
+        return toTournamentJoinRequest(result.rows[0]);
+      });
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new JoinRequestAlreadyPendingError();
@@ -82,6 +97,19 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
     now: Date,
   ): Promise<TournamentJoinRequest | null> {
     return this.db.withTransaction(async (client) => {
+      // El lock del torneo va primero (mismo orden que pronósticos y resultados).
+      const target = await client.query<{ torneo_id: UUID; usuario_id: UUID }>(
+        'SELECT torneo_id, usuario_id FROM torneo_solicitudes WHERE id = $1',
+        [requestId],
+      );
+      if (!target.rows[0]) return null;
+      if (!(await lockTournament(client, target.rows[0].torneo_id))) {
+        throw new TournamentNotFoundError();
+      }
+      if (status === 'aceptada') {
+        // Un expulsado no entra por una solicitud aceptada (sí se le puede rechazar).
+        await assertNotExpelled(client, target.rows[0].torneo_id, target.rows[0].usuario_id);
+      }
       const result = await client.query<TournamentJoinRequestModel>(
         // oxlint-disable-next-line sprody/no-sql-interpolation -- constante de columnas definida en este archivo; valores por $n
         `UPDATE torneo_solicitudes
@@ -93,12 +121,16 @@ export class PgJoinRequestRepository extends JoinRequestRepository {
       const row = result.rows[0];
       if (!row) return null;
       if (status === 'aceptada') {
-        await client.query(
+        const inserted = await client.query(
           `INSERT INTO torneo_participantes (torneo_id, usuario_id, fecha_alta)
            VALUES ($1, $2, $3)
-           ON CONFLICT (torneo_id, usuario_id) DO NOTHING`,
+           ON CONFLICT (torneo_id, usuario_id) DO NOTHING
+           RETURNING usuario_id`,
           [row.torneo_id, row.usuario_id, now],
         );
+        if (inserted.rows.length > 0) {
+          await syncParticipantStanding(client, row.torneo_id, row.usuario_id);
+        }
       }
       return toTournamentJoinRequest(row);
     });

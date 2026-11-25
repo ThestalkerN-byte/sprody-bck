@@ -2,8 +2,20 @@
 // hallazgo de revisión de seguridad y existe para no repetirlo.
 const SQL = /\b(SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b[\s\S]*\b(FROM|INTO|SET|WHERE|VALUES)\b/i;
 const SENSITIVE = new Set(['invitationToken', 'token_invitacion', 'email', 'passwordHash', 'password_hash']);
+const HTTP = new Set(['Get', 'Post', 'Put', 'Patch', 'Delete']);
 const decoName = (d) =>
   d.expression.type === 'CallExpression' ? d.expression.callee.name : d.expression.name;
+
+// Escrituras de datos de un torneo (ver regla tournament-write-requires-lock).
+const TOURNAMENT_WRITE =
+  /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(torneos|torneo_\w+|rondas|partidos|pronosticos|posiciones)\b/i;
+const OWN_LOCK = /FROM\s+torneos\s+WHERE\s+id\s*=\s*\$1\s+FOR\s+(NO\s+KEY\s+)?UPDATE/i;
+const textOf = (n) =>
+  n.type === 'Literal' && typeof n.value === 'string'
+    ? n.value
+    : n.type === 'TemplateLiteral'
+      ? n.quasis.map((q) => q.value.raw).join(' ')
+      : null;
 
 export default {
   meta: { name: 'sprody' },
@@ -65,14 +77,115 @@ export default {
         };
       },
     },
-    // Ruta anónima (@OptionalAuth) sin @Throttle: endpoint público sin límite por IP.
-    'optional-auth-requires-throttle': {
+    // Ruta anónima (@Public/@OptionalAuth, en el método o en la clase) sin decisión explícita de límite.
+    // El ThrottlerGuard es global, pero el default es para usuarios logueados: una ruta anónima
+    // tiene que declarar su propio @Throttle (o @SkipThrottle si es deliberado, como un health check).
+    'route-requires-throttle': {
       create(ctx) {
         return {
-          MethodDefinition(node) {
-            const ds = (node.decorators ?? []).map(decoName);
-            if (ds.includes('OptionalAuth') && !ds.includes('Throttle')) {
-              ctx.report({ node: node.key, message: 'Ruta @OptionalAuth sin @Throttle/@UseGuards(ThrottlerGuard).' });
+          ClassDeclaration(cls) {
+            const cd = (cls.decorators ?? []).map(decoName);
+            if (!cd.includes('Controller')) return;
+            const classAnon = cd.includes('Public');
+            const classLimit = cd.includes('Throttle') || cd.includes('SkipThrottle');
+            for (const m of cls.body.body) {
+              if (m.type !== 'MethodDefinition') continue;
+              const md = (m.decorators ?? []).map(decoName);
+              if (!md.some((n) => HTTP.has(n))) continue;
+              const anon = classAnon || md.includes('Public') || md.includes('OptionalAuth');
+              const limit = classLimit || md.includes('Throttle') || md.includes('SkipThrottle');
+              if (anon && !limit) {
+                ctx.report({ node: m.key, message: 'Ruta anónima sin @Throttle explícito (o @SkipThrottle justificado).' });
+              }
+            }
+          },
+        };
+      },
+    },
+    // @UseGuards(ThrottlerGuard) con el guard ya global: cada pedido se cuenta dos veces.
+    'no-local-throttler-guard': {
+      create(ctx) {
+        return {
+          Decorator(node) {
+            const e = node.expression;
+            if (e.type === 'CallExpression' && e.callee.name === 'UseGuards' && e.arguments.some((a) => a.name === 'ThrottlerGuard')) {
+              ctx.report({ node, message: 'ThrottlerGuard ya es global (APP_GUARD): no lo repitas con @UseGuards.' });
+            }
+          },
+        };
+      },
+    },
+    // Escritura de datos de un torneo sin lockTournament en el mismo método o función: no respeta
+    // el mutex por torneo ni el bloqueo de torneo finalizado. Solo persistence/; standings-writer
+    // recibe el client ya bloqueado. No ve funciones flecha de módulo ni SQL armado en otro archivo.
+    'tournament-write-requires-lock': {
+      create(ctx) {
+        if (
+          !/infrastructure\/persistence\/(?!standings-writer)[^/]+\.ts$/.test(ctx.filename) ||
+          /\.spec\.ts$/.test(ctx.filename)
+        ) {
+          return {};
+        }
+        const consts = new Map();
+        const stack = [];
+        const sqlOf = (n) => textOf(n) ?? (n.type === 'Identifier' ? consts.get(n.name) : null);
+        const enter = (node) => {
+          if (stack.length === 0) stack.push({ node, locked: false, writes: [] });
+          else stack.push(null);
+        };
+        const exit = () => {
+          const f = stack.pop();
+          if (!f || f.locked) return;
+          for (const w of f.writes) {
+            ctx.report({
+              node: w,
+              message:
+                'Escritura de datos de torneo sin lockTournament (mutex y bloqueo de finalizado). Tomá el lock o justificá el disable.',
+            });
+          }
+        };
+        return {
+          VariableDeclarator(node) {
+            if (stack.length === 0 && node.id.type === 'Identifier' && node.init) {
+              const t = textOf(node.init);
+              if (t) consts.set(node.id.name, t);
+            }
+          },
+          FunctionDeclaration: enter,
+          'FunctionDeclaration:exit': exit,
+          MethodDefinition: enter,
+          'MethodDefinition:exit': exit,
+          CallExpression(node) {
+            const f = stack[0];
+            if (!f) return;
+            if (node.callee.type === 'Identifier' && node.callee.name === 'lockTournament') f.locked = true;
+            if (
+              node.callee.type === 'MemberExpression' &&
+              node.callee.property.name === 'query' &&
+              node.arguments[0]
+            ) {
+              const sql = sqlOf(node.arguments[0]);
+              if (!sql) return;
+              if (OWN_LOCK.test(sql)) f.locked = true;
+              else if (TOURNAMENT_WRITE.test(sql)) f.writes.push(node);
+            }
+          },
+        };
+      },
+    },
+    // `await lockTournament(...)` sin usar el resultado: si el torneo no existe devuelve false y
+    // se sigue escribiendo sin lock.
+    'lock-result-checked': {
+      create(ctx) {
+        return {
+          ExpressionStatement(node) {
+            let e = node.expression;
+            if (e.type === 'AwaitExpression') e = e.argument;
+            if (e.type === 'CallExpression' && e.callee.type === 'Identifier' && e.callee.name === 'lockTournament') {
+              ctx.report({
+                node,
+                message: 'Resultado de lockTournament ignorado: si el torneo no existe se escribe sin lock.',
+              });
             }
           },
         };

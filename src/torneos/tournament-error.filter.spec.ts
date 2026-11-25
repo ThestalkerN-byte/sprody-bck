@@ -15,6 +15,24 @@ import {
   TournamentNotPrivateError,
   NotAllowedToManageTournamentError,
   TournamentNotFoundError,
+  DuplicateTeamError,
+  MatchNotEditableError,
+  MatchNotFoundError,
+  NotAllowedToPredictForOthersError,
+  NotAllowedToViewTournamentError,
+  NotTournamentParticipantError,
+  PredictionClosedError,
+  PredictionRejectedError,
+  ResultNotAllowedError,
+  RoundNotFoundError,
+  TeamAlreadyPlaysInRoundError,
+  TeamNotFoundError,
+  ParticipantNotFoundError,
+  CannotRemoveOrganizerError,
+  CannotLeaveStartedTournamentError,
+  TournamentFinishedError,
+  TournamentAlreadyFinishedError,
+  TournamentHasPendingMatchesError,
 } from '../application/tournaments/errors.js';
 import { TournamentErrorFilter } from './tournament-error.filter.js';
 
@@ -43,6 +61,24 @@ describe('TournamentErrorFilter', () => {
     [new SupervisorNotFoundError(), 404],
     [new AlreadySupervisorError('otro'), 409],
     [new OrganizerCannotBeSupervisorError(), 409],
+    [new TeamNotFoundError(), 404],
+    [new RoundNotFoundError(), 404],
+    [new MatchNotFoundError(), 404],
+    [new ParticipantNotFoundError(), 404],
+    [new CannotRemoveOrganizerError(), 409],
+    [new CannotLeaveStartedTournamentError(), 409],
+    [new TournamentFinishedError(), 409],
+    [new TournamentAlreadyFinishedError(), 409],
+    [new TournamentHasPendingMatchesError(), 409],
+    [new NotAllowedToViewTournamentError(), 403],
+    [new NotTournamentParticipantError(), 403],
+    [new NotAllowedToPredictForOthersError(), 403],
+    [new PredictionRejectedError(), 403],
+    [new DuplicateTeamError(), 409],
+    [new TeamAlreadyPlaysInRoundError(), 409],
+    [new MatchNotEditableError('no'), 409],
+    [new PredictionClosedError(), 409],
+    [new ResultNotAllowedError(), 409],
   ])('%s se traduce a %i', (error, expected) => {
     const { status, body } = run(error);
     expect(status).toBe(expected);
@@ -50,5 +86,11 @@ describe('TournamentErrorFilter', () => {
       statusCode: expected,
       message: error.message,
     });
+  });
+
+  it('operaciones masivas: incluye `detalles` por partido; sin detalle no agrega la clave', () => {
+    const issues = [{ partidoId: 'p1', motivo: 'cerrado' as const }];
+    expect(run(new PredictionClosedError(issues)).body).toMatchObject({ statusCode: 409, detalles: issues });
+    expect(run(new MatchNotFoundError()).body).not.toHaveProperty('detalles');
   });
 });

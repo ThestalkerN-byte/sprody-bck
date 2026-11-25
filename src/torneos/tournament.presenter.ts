@@ -15,6 +15,8 @@ export interface PublicTournament {
   fechaLimitePronosticos: string | null;
   criterioDesempate: string;
   puestosConPremio: number;
+  /** 'activo' o 'finalizado'. */
+  estado: string;
 }
 
 /** No incluye el token de invitación. */
@@ -36,5 +38,6 @@ export function toPublicTournament(tournament: Tournament): PublicTournament {
       : null,
     criterioDesempate: tournament.tieBreakCriterion,
     puestosConPremio: tournament.prizePlaces,
+    estado: tournament.status,
   };
 }

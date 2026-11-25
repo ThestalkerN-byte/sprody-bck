@@ -12,9 +12,8 @@ import {
   Query,
   Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
@@ -151,7 +150,6 @@ export class TorneosController {
   @Get()
   @OptionalAuth()
   // Endpoint anónimo y con consultas pesadas: limita a LISTADO_POR_MINUTO pedidos por IP.
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Listar torneos',
@@ -219,7 +217,7 @@ export class TorneosController {
     description:
       'Genera el link de invitación de un torneo privado; si ya había uno, lo reemplaza y el anterior deja de servir. ' +
       'Solo el organizador de ese torneo, o SADMIN (un supervisor no alcanza; si no, 403). ' +
-      'Si el torneo es público responde 409.',
+      'Si el torneo es público o está finalizado responde 409.',
   })
   @ApiParam({
     name: 'torneoId',
@@ -297,7 +295,8 @@ export class TorneosController {
       'Solo JUGADOR. En un torneo público el usuario ingresa directo (201 `{ resultado: "ingresado" }`). ' +
       'En un torneo privado se crea una solicitud pendiente (202 `{ resultado: "solicitud_pendiente", solicitud }`) ' +
       'que debe resolver el organizador o un supervisor. ' +
-      'Responde 409 si el usuario ya participa o ya tiene una solicitud pendiente.',
+      'Responde 409 si el usuario ya participa, ya tiene una solicitud pendiente, fue dado de baja (expulsado) ' +
+      'por el organizador o el torneo está finalizado.',
   })
   @ApiParam({
     name: 'torneoId',
@@ -381,7 +380,8 @@ export class TorneosController {
     description:
       'Asigna un usuario como supervisor del torneo y le otorga el rol SUPERVISOR si todavía no lo tiene. ' +
       'Solo el organizador de ese torneo, o SADMIN (si no, 403). ' +
-      'Responde 404 si el usuario no existe y 409 si es el organizador del torneo o ya es supervisor (de este u otro torneo).',
+      'Responde 404 si el usuario no existe y 409 si es el organizador del torneo, ya es supervisor (de este u otro torneo) ' +
+      'o el torneo está finalizado.',
   })
   @ApiParam({
     name: 'torneoId',
@@ -414,7 +414,8 @@ export class TorneosController {
     summary: 'Quitar supervisor',
     description:
       'Quita al usuario como supervisor del torneo; conserva su rol SUPERVISOR. ' +
-      'Solo el organizador de ese torneo, o SADMIN (si no, 403). Responde 404 si el usuario no era supervisor de ese torneo.',
+      'Solo el organizador de ese torneo, o SADMIN (si no, 403). Responde 404 si el usuario no era supervisor de ese torneo ' +
+      'y 409 si el torneo está finalizado.',
   })
   @ApiParam({
     name: 'torneoId',
@@ -427,7 +428,7 @@ export class TorneosController {
     description: 'Identificador del usuario supervisor a quitar',
   })
   @ApiNoContentResponse({ description: 'Supervisor quitado (sin contenido)' })
-  @ApiErrors(400, 401, 404)
+  @ApiErrors(400, 401, 404, 409)
   async quitarSupervisor(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
     @Param('usuarioId', ParseUUIDPipe) usuarioId: string,
@@ -444,7 +445,6 @@ export class TorneosController {
   @Get(':torneoId/posiciones')
   @OptionalAuth()
   // Ruta pública con agregación pesada: mismo límite por IP que el listado.
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Tabla de posiciones',
@@ -518,7 +518,8 @@ export class TorneosController {
     description:
       'Acepta una solicitud pendiente y suma al jugador al torneo. ' +
       'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403). ' +
-      'Responde 409 si la solicitud ya fue resuelta.',
+      'Responde 409 si la solicitud ya fue resuelta, si el jugador fue dado de baja (expulsado) del torneo ' +
+      'o si el torneo está finalizado.',
   })
   @ApiParam({
     name: 'solicitudId',
@@ -545,7 +546,7 @@ export class TorneosController {
     description:
       'Rechaza una solicitud pendiente; el jugador no ingresa al torneo. ' +
       'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403). ' +
-      'Responde 409 si la solicitud ya fue resuelta.',
+      'Responde 409 si la solicitud ya fue resuelta o si el torneo está finalizado.',
   })
   @ApiParam({
     name: 'solicitudId',

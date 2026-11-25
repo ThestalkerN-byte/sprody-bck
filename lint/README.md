@@ -34,10 +34,31 @@ email), desactivala en la línea explicando quién lo ve y por qué.
 - DoS: sin tope, alguien pide `limit=1000000` o manda una contraseña de megabytes que argon2 procesa entera.
 - Booleanos mal parseados: con conversión implícita `"false"` se vuelve `true`.
 
-## `sprody/optional-auth-requires-throttle`
-**Qué marca:** un método con `@OptionalAuth()` que no tiene `@Throttle(...)`.
+## `sprody/route-requires-throttle`
+**Qué marca:** una ruta HTTP anónima sin `@Throttle(...)` ni `@SkipThrottle()`, en el método o en la clase. Anónima quiere decir con `@Public()` en el método o en la clase, o con `@OptionalAuth()`. Reemplaza a la regla anterior `optional-auth-requires-throttle`, que solo miraba `@OptionalAuth`.
 
-**Qué previene:** que una ruta abierta a anónimos quede sin límite por IP. Sin ese límite, cualquiera puede repetir consultas caras, como el ranking en vivo, hasta saturar la base. Recordá que el límite por IP necesita `trust proxy` bien configurado si hay un proxy delante.
+**Qué previene:** rutas abiertas a cualquiera sin un límite pensado para ellas. Login, registro y recuperación de contraseña sin límite permiten probar contraseñas por fuerza bruta o mandar emails en masa. Una consulta pesada sin límite permite saturar la base.
+
+**Por qué solo las rutas anónimas:** el `ThrottlerGuard` es global (`APP_GUARD` en `app.module.ts`, 120 pedidos por minuto por IP), así que toda ruta ya tiene un límite. Ese default está pensado para usuarios logueados. Una ruta anónima tiene que decidir su propio límite, o declarar con `@SkipThrottle()` que no lo necesita, como el health check. Exigir `@Throttle` en todas las rutas agregaría ruido sin sumar seguridad. Recordá configurar `TRUST_PROXY` si hay un proxy delante.
+
+## `sprody/no-local-throttler-guard`
+**Qué marca:** `@UseGuards(ThrottlerGuard)`.
+
+**Qué previene:** el guard ya es global. Repetirlo en una ruta hace que cada pedido cuente dos veces, y el límite real queda en la mitad del declarado.
+
+## `sprody/tournament-write-requires-lock`
+**Qué marca:** en `src/infrastructure/persistence/` (salvo `standings-writer.ts` y los specs), un `*.query(sql)` que hace `INSERT`, `UPDATE` o `DELETE` sobre `torneos`, `torneo_*`, `rondas`, `partidos`, `pronosticos` o `posiciones`, dentro de un método o función que no llama a `lockTournament` ni toma `FROM torneos WHERE id = $1 FOR [NO KEY] UPDATE`. Reconoce el SQL escrito en la llamada o en una constante del módulo.
+
+**Qué previene:** escrituras que se saltean el mutex por torneo y el bloqueo de torneo finalizado. Así aparecieron asignar o quitar supervisores, regenerar el link de invitación y crear solicitudes en un torneo ya cerrado, y una solicitud que se colaba entre el chequeo de "finalizado" y la finalización en paralelo (check-then-act fuera del lock).
+
+**Excepción documentada:** `PgTournamentRepository.create()`, porque el torneo se está creando en esa misma transacción. Está desactivada con un bloque `oxlint-disable`/`oxlint-enable` y su justificación.
+
+**Limitaciones:** no ve funciones flecha declaradas a nivel de módulo ni SQL armado en otro archivo. Tampoco sabe si la escritura de verdad necesita el lock: para eso está el test que finaliza un torneo y prueba cada caso de uso de escritura.
+
+## `sprody/lock-result-checked`
+**Qué marca:** `await lockTournament(...)` como sentencia suelta, sin usar lo que devuelve.
+
+**Qué previene:** `lockTournament` devuelve `false` si el torneo no existe. Ignorarlo deja escribir sin lock, apoyándose en que alguna FK falle más adelante. Usá `if (!(await lockTournament(...))) throw new TournamentNotFoundError()`.
 
 ## Reglas de oxlint activadas
 

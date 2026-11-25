@@ -7,7 +7,7 @@ import { TournamentJoinRequest } from '../../domain/tournament-join-request/tour
 import {
   JoinRequestAlreadyResolvedError,
   JoinRequestNotFoundError,
-  TournamentNotFoundError,
+  TournamentFinishedError, TournamentNotFoundError,
 } from './errors.js';
 import { assertCanManage, type TournamentActor } from './tournament-access.js';
 
@@ -28,6 +28,7 @@ export class ResolveJoinRequest {
     if (!request) throw new JoinRequestNotFoundError();
     const tournament = await this.tournaments.findById(request.tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
+    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
     if (request.status !== 'pendiente') throw new JoinRequestAlreadyResolvedError();
 

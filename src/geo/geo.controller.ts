@@ -1,11 +1,16 @@
 import { Controller, Get, Param } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiOkResponse, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { Public } from '../auth/public.decorator.js';
 import { ApiErrors } from '../swagger/api-errors.decorator.js';
 import { GeoOptionResponseDto } from './geo-option.response.dto.js';
 import { GeoService } from './geo.service.js';
 
+/** Catálogo público y barato: límite propio por IP, explícito por ser ruta anónima. */
+export const GEO_POR_MINUTO = 60;
+
 @Public()
+@Throttle({ default: { limit: GEO_POR_MINUTO, ttl: 60_000 } })
 @ApiTags('geo')
 @Controller('geo')
 export class GeoController {

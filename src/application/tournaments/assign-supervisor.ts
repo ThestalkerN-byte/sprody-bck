@@ -9,6 +9,7 @@ import {
   AlreadySupervisorError,
   OrganizerCannotBeSupervisorError,
   SupervisorUserNotFoundError,
+  TournamentFinishedError,
   TournamentNotFoundError,
 } from './errors.js';
 import { assertIsOrganizer, type TournamentActor } from './tournament-access.js';
@@ -30,6 +31,7 @@ export class AssignSupervisor {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
     assertIsOrganizer(actor, tournament);
+    if (tournament.isFinished) throw new TournamentFinishedError();
 
     const user = await this.users.findById(userId);
     if (!user) throw new SupervisorUserNotFoundError();

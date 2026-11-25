@@ -38,6 +38,7 @@ describe('toPublicTournament', () => {
       fechaLimitePronosticos: '2027-01-01T00:00:00.000Z',
       criterioDesempate: 'puntos_aciertos_fecha',
       puestosConPremio: 2,
+      estado: 'activo',
     });
     expect(JSON.stringify(result)).not.toContain('secreto');
   });

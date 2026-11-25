@@ -2,6 +2,7 @@ import { type UUID } from 'crypto';
 import {
   type TieBreakCriterion,
   type TournamentFormat,
+  type TournamentStatus,
   type TournamentVisibility,
 } from './iTournament.js';
 
@@ -36,6 +37,8 @@ export interface TournamentCard {
   predictionDeadline: Date | null;
   tieBreakCriterion: TieBreakCriterion;
   prizePlaces: number;
+  /** Estado del torneo ('activo' o 'finalizado'). */
+  status: TournamentStatus;
   sportName: string;
   participantCount: number;
   /** El usuario que mira es organizador, supervisor o participante. */

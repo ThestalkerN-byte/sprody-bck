@@ -2,6 +2,7 @@ import { UUID } from "crypto";
 import {
     type TieBreakCriterion,
     type TournamentFormat,
+    type TournamentStatus,
     type TournamentVisibility,
 } from "./iTournament.js";
 import { Tournament } from "./tournament.js";
@@ -22,6 +23,7 @@ export interface TournamentModel {
     puestos_con_premio: number;
     token_invitacion: string | null;
     descripcion: string | null;
+    estado?: TournamentStatus;
     created_at: Date;
     updated_at: Date;
 }
@@ -43,6 +45,7 @@ export function toTournament(model: TournamentModel): Tournament {
         model.puestos_con_premio,
         model.token_invitacion,
         model.descripcion ?? null,
+        model.estado ?? "activo",
     );
 }
 
@@ -66,6 +69,7 @@ export function toTournamentModel(
         puestos_con_premio: tournament.prizePlaces,
         token_invitacion: tournament.invitationToken,
         descripcion: tournament.description,
+        estado: tournament.status,
         created_at: timestamps.createdAt,
         updated_at: timestamps.updatedAt,
     };

@@ -2,6 +2,26 @@ import { ArgumentsHost, Catch, ExceptionFilter } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   AlreadyParticipantError,
+  ParticipantExpelledError,
+  CannotLeaveStartedTournamentError,
+  CannotRemoveOrganizerError,
+  ParticipantNotFoundError,
+  TournamentAlreadyFinishedError,
+  TournamentFinishedError,
+  TournamentHasPendingMatchesError,
+  DuplicateTeamError,
+  NotAllowedToPredictForOthersError,
+  NotTournamentParticipantError,
+  PredictionClosedError,
+  PredictionRejectedError,
+  ResultNotAllowedError,
+  MatchNotEditableError,
+  MatchNotFoundError,
+  NotAllowedToViewTournamentError,
+  RoundNotFoundError,
+  TeamAlreadyPlaysInRoundError,
+  TeamNotFoundError,
+  type MatchIssue,
   AlreadySupervisorError,
   JoinRequestAlreadyPendingError,
   JoinRequestAlreadyResolvedError,
@@ -26,9 +46,13 @@ export class TournamentErrorFilter implements ExceptionFilter<TournamentApplicat
   catch(error: TournamentApplicationError, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const [statusCode, name] = translate(error);
-    response
-      .status(statusCode)
-      .json({ statusCode, message: error.message, error: name });
+    const details = detailsOf(error);
+    response.status(statusCode).json({
+      statusCode,
+      message: error.message,
+      error: name,
+      ...(details ? { detalles: details } : {}),
+    });
   }
 }
 
@@ -38,7 +62,11 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof JoinRequestNotFoundError ||
     error instanceof InvitationLinkNotFoundError ||
     error instanceof SupervisorUserNotFoundError ||
-    error instanceof SupervisorNotFoundError
+    error instanceof SupervisorNotFoundError ||
+    error instanceof TeamNotFoundError ||
+    error instanceof RoundNotFoundError ||
+    error instanceof MatchNotFoundError ||
+    error instanceof ParticipantNotFoundError
   ) {
     return [404, 'Not Found'];
   }
@@ -47,6 +75,10 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof NotAllowedToCreateTournamentError ||
     error instanceof NotAllowedToListAllTournamentsError ||
     error instanceof NotAllowedToViewStandingsError ||
+    error instanceof NotAllowedToViewTournamentError ||
+    error instanceof NotTournamentParticipantError ||
+    error instanceof NotAllowedToPredictForOthersError ||
+    error instanceof PredictionRejectedError ||
     error instanceof NotTournamentOrganizerError
   ) {
     return [403, 'Forbidden'];
@@ -58,9 +90,28 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof JoinRequestAlreadyPendingError ||
     error instanceof JoinRequestAlreadyResolvedError ||
     error instanceof AlreadySupervisorError ||
-    error instanceof OrganizerCannotBeSupervisorError
+    error instanceof OrganizerCannotBeSupervisorError ||
+    error instanceof DuplicateTeamError ||
+    error instanceof TeamAlreadyPlaysInRoundError ||
+    error instanceof MatchNotEditableError ||
+    error instanceof PredictionClosedError ||
+    error instanceof ResultNotAllowedError ||
+    error instanceof CannotRemoveOrganizerError ||
+    error instanceof CannotLeaveStartedTournamentError ||
+    error instanceof TournamentFinishedError ||
+    error instanceof TournamentAlreadyFinishedError ||
+    error instanceof TournamentHasPendingMatchesError ||
+    error instanceof ParticipantExpelledError
   ) {
     return [409, 'Conflict'];
   }
   return [500, 'Internal Server Error'];
+}
+
+/** Detalle por partido de una operación masiva (todo o nada), si lo hay. */
+function detailsOf(error: TournamentApplicationError): MatchIssue[] | undefined {
+  if (error instanceof MatchNotFoundError || error instanceof PredictionClosedError) {
+    return error.details;
+  }
+  return undefined;
 }
