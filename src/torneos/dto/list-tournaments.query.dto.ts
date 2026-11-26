@@ -13,7 +13,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { VISIBILIDADES } from './create-tournament.dto.js';
-import { MAX_PAGE, blankToUndefined, strictBoolean } from './query-helpers.js';
+import { MAX_PAGE, blankToUndefined, strictBoolean } from '../../infrastructure/http/query-helpers.js';
 
 export const MAX_LIMIT = 50;
 export { MAX_PAGE, blankToUndefined, strictBoolean };

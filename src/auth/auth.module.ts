@@ -11,6 +11,12 @@ import { PgRoleRepository } from '../infrastructure/persistence/pg-role.reposito
 import { SessionRepository } from '../domain/auth/session.repository.js';
 import { UserRepository } from '../domain/auth/user.repository.js';
 import { DatabaseModule } from '../infrastructure/database/database.module.js';
+import { ThrottlerModule } from '@nestjs/throttler';
+import {
+  PEDIDOS_POR_MINUTO_DEFAULT,
+  throttlers,
+  UserThrottlerGuard,
+} from '../infrastructure/http/user-throttler.guard.js';
 import { LogPasswordResetNotifier } from '../infrastructure/notifications/log-password-reset.notifier.js';
 import { PgPasswordResetRepository } from '../infrastructure/persistence/pg-password-reset.repository.js';
 import { PgSessionRepository } from '../infrastructure/persistence/pg-session.repository.js';
@@ -35,7 +41,12 @@ import { MustChangePasswordGuard } from './must-change-password.guard.js';
 import { RolesGuard } from './roles.guard.js';
 
 @Module({
-  imports: [DatabaseModule, GeoModule],
+  imports: [
+    DatabaseModule,
+    GeoModule,
+    // Global: el storage y las opciones quedan disponibles para UserThrottlerGuard y @Throttle.
+    ThrottlerModule.forRoot(throttlers(PEDIDOS_POR_MINUTO_DEFAULT)),
+  ],
   controllers: [AuthController],
   providers: [
     { provide: AUTH_CONFIG, useFactory: loadAuthConfig },
@@ -107,6 +118,8 @@ import { RolesGuard } from './roles.guard.js';
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: MustChangePasswordGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    // Después de los guards de auth: así `request.auth` existe y el límite cuenta por usuario.
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
   ],
   exports: [TokenIssuer],
 })

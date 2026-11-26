@@ -105,14 +105,15 @@ export default {
         };
       },
     },
-    // @UseGuards(ThrottlerGuard) con el guard ya global: cada pedido se cuenta dos veces.
+    // @UseGuards(ThrottlerGuard | UserThrottlerGuard) con el guard ya global: cada pedido se cuenta dos veces.
     'no-local-throttler-guard': {
       create(ctx) {
+        const GUARDS = new Set(['ThrottlerGuard', 'UserThrottlerGuard']);
         return {
           Decorator(node) {
             const e = node.expression;
-            if (e.type === 'CallExpression' && e.callee.name === 'UseGuards' && e.arguments.some((a) => a.name === 'ThrottlerGuard')) {
-              ctx.report({ node, message: 'ThrottlerGuard ya es global (APP_GUARD): no lo repitas con @UseGuards.' });
+            if (e.type === 'CallExpression' && e.callee.name === 'UseGuards' && e.arguments.some((a) => GUARDS.has(a.name))) {
+              ctx.report({ node, message: 'El límite de pedidos ya es global (UserThrottlerGuard como APP_GUARD): no lo repitas con @UseGuards.' });
             }
           },
         };
@@ -220,6 +221,20 @@ export default {
             }
           },
         };
+      },
+    },
+    // LIKE/ILIKE con un parámetro y sin ESCAPE: los patrones de sql-like.ts escapan % _ \ con
+    // barra invertida; sin ESCAPE '\' esos escapes dejan de valer y vuelven a ser comodines.
+    'like-requires-escape': {
+      create(ctx) {
+        const check = (node) => {
+          const t = textOf(node);
+          if (!t) return;
+          for (const m of t.matchAll(/\b(I?LIKE)\s+(\$\d+)(?!\s+ESCAPE\b)/gi)) {
+            ctx.report({ node, message: `${m[1]} ${m[2]} sin ESCAPE '\\\\': usar containsPattern/prefixPattern + ESCAPE.` });
+          }
+        };
+        return { Literal: check, TemplateLiteral: check };
       },
     },
   },
