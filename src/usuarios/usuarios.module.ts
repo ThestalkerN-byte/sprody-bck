@@ -7,6 +7,8 @@ import { GeoRepository } from '../domain/auth/geo.repository.js';
 import { RoleRepository } from '../domain/auth/role.repository.js';
 import { UserRepository } from '../domain/auth/user.repository.js';
 import { UserSearchRepository } from '../domain/abstract/users/user-search.js';
+import { UserSearchAudit } from '../domain/abstract/users/user-search-audit.js';
+import { LogUserSearchAudit } from '../infrastructure/logging/log-user-search.audit.js';
 import { DatabaseModule } from '../infrastructure/database/database.module.js';
 import { GeoModule } from '../geo/geo.module.js';
 import { PgRoleRepository } from '../infrastructure/persistence/pg-role.repository.js';
@@ -21,10 +23,11 @@ import { UsuariosController } from './usuarios.controller.js';
     { provide: UserRepository, useClass: PgUserRepository },
     { provide: RoleRepository, useClass: PgRoleRepository },
     { provide: UserSearchRepository, useClass: PgUserSearchRepository },
+    { provide: UserSearchAudit, useClass: LogUserSearchAudit },
     {
       provide: SearchUsers,
-      useFactory: (s: UserSearchRepository) => new SearchUsers(s),
-      inject: [UserSearchRepository],
+      useFactory: (s: UserSearchRepository, a: UserSearchAudit) => new SearchUsers(s, a),
+      inject: [UserSearchRepository, UserSearchAudit],
     },
     {
       provide: UpdateUserRoles,

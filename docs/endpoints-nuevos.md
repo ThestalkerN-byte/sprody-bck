@@ -174,7 +174,9 @@ Busca un usuario registrado, por ejemplo para asignarlo como supervisor: `POST /
 
 - **Respuesta:** `{ items, limit, hayMas }`. No hay paginado ni total: si `hayMas` es `true`, hay que afinar la búsqueda.
 - **El usuario que busca nunca aparece** en los resultados.
-- **Límite:** 30 búsquedas por minuto. El front debería esperar unos 300 ms entre teclas antes de buscar.
+- **Límite:** 30 búsquedas por minuto y 300 por día, **por usuario** (no por IP). El front debería esperar unos 300 ms entre teclas antes de buscar.
+- **ADMIN no puede buscar solo por apellido:** "Pérez" no encuentra a "Juan Pérez"; hay que empezar por el nombre.
+- **Auditoría:** las búsquedas de ADMIN quedan en el log (`UserSearchAudit`) con usuario, largo del texto y cantidad de resultados, nunca el texto buscado.
 
 Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) no pueda juntar los emails de la plataforma:
 
@@ -204,7 +206,8 @@ Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) n
   | registro | 5 |
   | refresh | 30 |
   | recuperar y cambiar contraseña | 5 |
-- **Toda la API:** límite global de 120 pedidos por minuto por IP.
+- **Toda la API:** límite global de 120 pedidos por minuto. Cuenta **por usuario** cuando hay sesión y por IP cuando no (login, registro y listados públicos). Varios usuarios detrás de la misma IP tienen cupos separados, y cambiar de IP no reinicia el cupo de un usuario.
+- **Sin sesión en una ruta protegida:** responde 401 antes de contar el límite.
 
 ## 7. Despliegue
 1. Instalar las dependencias. Se agregó `@nestjs/throttler`.

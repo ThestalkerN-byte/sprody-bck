@@ -51,10 +51,12 @@ describe('UsuariosController', () => {
     });
   });
 
-  it('buscar exige ADMIN (SADMIN pasa por el guard) y tiene throttle de 30/min', () => {
-    expect(Reflect.getMetadata(ROLES_KEY, UsuariosController.prototype.buscar)).toEqual(['ADMIN']);
-    const keys = Reflect.getMetadataKeys(UsuariosController.prototype.buscar).map(String);
-    expect(keys.some((k) => k.includes('THROTTLER') && k.includes('LIMIT'))).toBe(true);
+  it('buscar exige ADMIN (SADMIN pasa por el guard), 30/min y cupo diario de 300', () => {
+    const handler = UsuariosController.prototype.buscar;
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['ADMIN']);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(30);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdiario', handler)).toBe(300);
+    expect(Reflect.getMetadata('sprody:cupo-diario', handler)).toBe(true);
   });
 
   it('buscar delega con el actor y responde {items, limit, hayMas}', async () => {

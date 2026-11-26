@@ -22,7 +22,8 @@
     "sprody/no-local-throttler-guard": "error",
     "sprody/tournament-write-requires-lock": "error",
     "sprody/lock-result-checked": "error",
-    "sprody/admin-presenter-scope": "error"
+    "sprody/admin-presenter-scope": "error",
+    "sprody/like-requires-escape": "error"
   },
   "overrides": [
     {
@@ -31,7 +32,8 @@
         "test/**"
       ],
       "rules": {
-        "@typescript-eslint/no-non-null-assertion": "off"
+        "@typescript-eslint/no-non-null-assertion": "off",
+        "sprody/like-requires-escape": "off"
       }
     },
     {
@@ -49,7 +51,7 @@
                   "**/infrastructure/**",
                   "pg"
                 ],
-                "message": "El dominio/aplicación no accede a SQL directamente"
+                "message": "El dominio/aplicaci\u00f3n no accede a SQL directamente"
               }
             ]
           }

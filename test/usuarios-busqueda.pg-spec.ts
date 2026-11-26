@@ -2,6 +2,8 @@ import { randomBytes, type UUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SearchUsers } from '../src/application/users/search-users.js';
+import type { FullUserSearchRow, RestrictedUserSearchRow } from '../src/domain/abstract/users/user-search.js';
+import { UserSearchAudit } from '../src/domain/abstract/users/user-search-audit.js';
 import { PgUserSearchRepository } from '../src/infrastructure/persistence/pg-user-search.repository.js';
 import { PgTestDb } from './support/pg-test-db.js';
 
@@ -15,7 +17,7 @@ const MIGRATION = readFileSync(
 describe.skipIf(!url)('Buscador de usuarios contra Postgres', () => {
   const pg = new PgTestDb(url ?? '');
   const repo = new PgUserSearchRepository(pg.db as never);
-  const search = new SearchUsers(repo);
+  const search = new SearchUsers(repo, new (class extends UserSearchAudit { record() {} })());
   // Etiqueta única (solo letras) para no chocar con datos de otros tests.
   const tag = 'q' + [...randomBytes(6)].map((b) => String.fromCharCode(97 + (b % 26))).join('');
   const created: UUID[] = [];
@@ -37,8 +39,16 @@ describe.skipIf(!url)('Buscador de usuarios contra Postgres', () => {
     return rows[0].id;
   }
 
-  const asAdmin = (text: string, limit = 10) => search.execute({ userId: me, roles: ['ADMIN'] }, { text, limit });
-  const asSadmin = (text: string, limit = 20) => search.execute({ userId: sadmin, roles: ['SADMIN'] }, { text, limit });
+  async function asAdmin(text: string, limit = 10) {
+    const r = await search.execute({ userId: me, roles: ['ADMIN'] }, { text, limit });
+    if (r.mode !== 'restricted') throw new Error('se esperaba modo restricted');
+    return r as typeof r & { items: RestrictedUserSearchRow[] };
+  }
+  async function asSadmin(text: string, limit = 20) {
+    const r = await search.execute({ userId: sadmin, roles: ['SADMIN'] }, { text, limit });
+    if (r.mode !== 'full') throw new Error('se esperaba modo full');
+    return r as typeof r & { items: FullUserSearchRow[] };
+  }
   const ids = (r: { items: { id: UUID }[] }) => r.items.map((i) => i.id);
 
   let exact: UUID, emailPrefix: UUID, namePrefix: UUID, substring: UUID, inactive: UUID, underscore: UUID;
@@ -87,12 +97,21 @@ describe.skipIf(!url)('Buscador de usuarios contra Postgres', () => {
   it('ADMIN: el email exacto (sin distinguir mayúsculas) matchea; la subcadena o el prefijo de email no', async () => {
     const r = await asAdmin(`${tag}ANA`);
     expect(ids(r)).toEqual([exact, namePrefix]);
-    expect(r.items[0].exactEmailMatch).toBe(true);
-    expect(r.items[1].exactEmailMatch).toBe(false);
+    expect(r.items[0].email).toBe(`${tag}ana`);
+    expect(r.items[1].email).toBeNull();
     expect((await asAdmin(`${tag}ana.prefijo`)).items).toHaveLength(0);
     expect((await asAdmin('@x.com')).items).toHaveLength(0);
     expect((await asAdmin('.com')).items).toHaveLength(0);
     expect((await asAdmin(`mari${tag}`)).items).toHaveLength(0);
+  });
+
+  it('ADMIN: la fila restringida no trae email (salvo exacto), roles, activo ni supervisión desde la base', async () => {
+    const rows = await repo.searchRestricted({ text: `${tag}ana`, excludeUserId: me }, 10);
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      expect(Object.keys(row).sort()).toEqual(['email', 'firstName', 'id', 'lastName']);
+      expect(row.email === null || row.email.toLowerCase() === `${tag}ana`).toBe(true);
+    }
   });
 
   it('ADMIN: prefijo de "nombre apellido", no subcadena; excluye inactivos', async () => {

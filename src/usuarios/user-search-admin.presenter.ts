@@ -1,12 +1,16 @@
 import type { UserSearchResult } from '../application/users/search-users.js';
-import type { UserSearchRow } from '../domain/abstract/users/user-search.js';
+import type {
+  FullUserSearchRow,
+  RestrictedUserSearchRow,
+} from '../domain/abstract/users/user-search.js';
 
 /**
  * Resultado de GET /usuarios. Puede incluir el email, por eso es un *-admin.presenter.ts: el
  * endpoint exige @Roles('ADMIN') (SADMIN pasa por el guard).
  * - SADMIN (modo full): todos los campos.
  * - ADMIN (modo restricted): id, nombre y apellido; el email solo si coincidió exactamente con lo
- *   buscado (el ADMIN ya lo conocía). Sin roles, activo ni información de supervisión.
+ *   buscado (el ADMIN ya lo conocía). Sin roles, activo ni información de supervisión. Cada modo
+ *   tiene su tipo de fila: una fila restringida no se puede pasar al presenter del modo full.
  */
 export interface UserSearchItem {
   id: string;
@@ -18,7 +22,7 @@ export interface UserSearchItem {
   supervisaTorneoId?: string | null;
 }
 
-export function toUserSearchItemFull(row: UserSearchRow): UserSearchItem {
+export function toUserSearchItemFull(row: FullUserSearchRow): UserSearchItem {
   return {
     id: row.id,
     nombre: row.firstName,
@@ -30,13 +34,8 @@ export function toUserSearchItemFull(row: UserSearchRow): UserSearchItem {
   };
 }
 
-export function toUserSearchItemRestricted(row: UserSearchRow): UserSearchItem {
-  return {
-    id: row.id,
-    nombre: row.firstName,
-    apellido: row.lastName,
-    email: row.exactEmailMatch ? row.email : null,
-  };
+export function toUserSearchItemRestricted(row: RestrictedUserSearchRow): UserSearchItem {
+  return { id: row.id, nombre: row.firstName, apellido: row.lastName, email: row.email };
 }
 
 export function toUserSearchResponse(result: UserSearchResult) {

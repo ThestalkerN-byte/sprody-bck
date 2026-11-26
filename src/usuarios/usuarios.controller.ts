@@ -15,6 +15,7 @@ import { type AuthRequest, requireAuth } from '../auth/auth-request.js';
 import { toPublicUser } from '../auth/auth.presenter.js';
 import { PublicUserResponseDto } from '../auth/dto/public-user.response.dto.js';
 import { Roles } from '../auth/roles.decorator.js';
+import { CupoDiario } from '../infrastructure/http/user-throttler.guard.js';
 import { ApiErrors } from '../swagger/api-errors.decorator.js';
 import { UpdateProfileDto } from './update-profile.dto.js';
 import { UpdateRolesDto } from './update-roles.dto.js';
@@ -26,6 +27,8 @@ import { UserSearchResponseDto } from './user-search.response.dto.js';
 
 /** Búsquedas de usuarios por minuto: más estricto que los listados porque devuelve datos personales. */
 export const BUSQUEDAS_USUARIOS_POR_MINUTO = 30;
+/** Búsquedas de usuarios por día y por usuario: frena el barrido por prefijos ("aaa".."zzz"). */
+export const BUSQUEDAS_USUARIOS_POR_DIA = 300;
 
 @ApiBearerAuth()
 @ApiTags('usuarios')
@@ -40,13 +43,15 @@ export class UsuariosController {
   @Get()
   @Roles('ADMIN')
   @Throttle({ default: { limit: BUSQUEDAS_USUARIOS_POR_MINUTO, ttl: 60_000 } })
+  @CupoDiario(BUSQUEDAS_USUARIOS_POR_DIA)
   @ApiOperation({
     summary: 'Buscador general de usuarios',
     description:
       'Para encontrar un usuario registrado, por ejemplo para asignarlo como supervisor (POST /torneos/{torneoId}/supervisores recibe su id). Solo ADMIN y SADMIN. `busqueda` es obligatoria (3 a 100 caracteres). No hay paginado ni total: si `hayMas` es true, afiná la búsqueda. El usuario que busca nunca aparece en los resultados.\n\n' +
       '**SADMIN**: busca cualquier parte del email, nombre, apellido o "nombre apellido", incluye usuarios inactivos y devuelve email, roles, activo y supervisaTorneoId. `limit` hasta 20.\n\n' +
-      '**ADMIN**: busca el email completo (sin distinguir mayúsculas) o el comienzo de "nombre apellido" (ej. "Juan Pé"), solo usuarios activos. Devuelve id, nombre y apellido; el email solo si se buscó completo. `limit` se recorta a 10.\n\n' +
-      'Orden: email exacto, email que empieza con el texto (solo SADMIN), nombre o apellido que empieza con el texto y, por último, el resto. Límite: 30 búsquedas por minuto.',
+      '**ADMIN**: busca el email completo (sin distinguir mayúsculas) o el comienzo de "nombre apellido" (ej. "Juan Pé"), solo usuarios activos. No se puede buscar solo por apellido: "Pérez" no encuentra a "Juan Pérez". Devuelve id, nombre y apellido; el email solo si se buscó completo. `limit` se recorta a 10. Las búsquedas de ADMIN quedan registradas en el log de auditoría (sin el texto buscado).\n\n' +
+      'Orden: email exacto, email que empieza con el texto (solo SADMIN), nombre o apellido que empieza con el texto (solo SADMIN) o "nombre apellido" que empieza con el texto y, por último, el resto (solo SADMIN).\n\n' +
+      'Límites **por usuario** (no por IP): 30 búsquedas por minuto y 300 por día. Al superarlos responde 429.',
   })
   @ApiOkResponse({ description: 'Usuarios encontrados', type: UserSearchResponseDto })
   @ApiErrors(400, 401, 403, 429)

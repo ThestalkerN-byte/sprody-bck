@@ -2,8 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { type UUID } from 'crypto';
 import {
   UserSearchRepository,
+  type FullUserSearchRow,
+  type RestrictedUserSearchRow,
   type UserSearchCriteria,
-  type UserSearchRow,
 } from '../../domain/abstract/users/user-search.js';
 import { ConnectionManager } from '../database/connectionManager.js';
 import { containsPattern, prefixPattern } from './sql-like.js';
@@ -20,7 +21,6 @@ const SEARCH_FULL_SQL = `
          ARRAY(SELECT r.nombre FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id
                WHERE ur.usuario_id = u.id ORDER BY r.nombre) AS roles,
          (SELECT ts.torneo_id FROM torneo_supervisores ts WHERE ts.usuario_id = u.id LIMIT 1) AS supervisa_torneo_id,
-         (lower(u.email) = lower($1)) AS email_exacto,
          CASE
            WHEN lower(u.email) = lower($1) THEN 0
            WHEN u.email ILIKE $3 ESCAPE '\\' THEN 1
@@ -41,24 +41,23 @@ const SEARCH_FULL_SQL = `
 /**
  * Modo `restricted` (ADMIN): solo activos; email exacto (sin distinguir mayúsculas) o prefijo de
  * "nombre apellido". Nunca subcadena ni prefijo de email: no permite descubrir emails.
+ * No lee roles ni supervisión, y el email solo sale cuando coincide exactamente con lo buscado:
+ * lo que la base no devuelve no se puede filtrar por un error del presenter.
  * Parámetros: $1 texto, $2 patrón prefijo, $3 usuario excluido, $4 LIMIT.
  */
 const SEARCH_RESTRICTED_SQL = `
-  SELECT u.id, u.nombre, u.apellido, u.email, u.activo,
-         ARRAY(SELECT r.nombre FROM usuario_roles ur JOIN roles r ON r.id = ur.rol_id
-               WHERE ur.usuario_id = u.id ORDER BY r.nombre) AS roles,
-         (SELECT ts.torneo_id FROM torneo_supervisores ts WHERE ts.usuario_id = u.id LIMIT 1) AS supervisa_torneo_id,
-         (lower(u.email) = lower($1)) AS email_exacto,
-         CASE WHEN lower(u.email) = lower($1) THEN 0 ELSE 2 END AS rank
+  SELECT u.id, u.nombre, u.apellido,
+         CASE WHEN lower(u.email) = lower($1) THEN u.email END AS email_exacto
   FROM usuarios u
   WHERE u.activo
     AND u.id <> $3
     AND (lower(u.email) = lower($1)
       OR (u.nombre || ' ' || COALESCE(u.apellido, '')) ILIKE $2 ESCAPE '\\')
-  ORDER BY rank, lower(u.nombre), lower(u.apellido) NULLS LAST, u.id
+  ORDER BY CASE WHEN lower(u.email) = lower($1) THEN 0 ELSE 1 END,
+           lower(u.nombre), lower(u.apellido) NULLS LAST, u.id
   LIMIT $4`;
 
-interface SearchRow {
+interface FullRow {
   id: UUID;
   nombre: string;
   apellido: string | null;
@@ -66,10 +65,16 @@ interface SearchRow {
   activo: boolean;
   roles: string[] | null;
   supervisa_torneo_id: UUID | null;
-  email_exacto: boolean;
 }
 
-function toRow(row: SearchRow): UserSearchRow {
+interface RestrictedRow {
+  id: UUID;
+  nombre: string;
+  apellido: string | null;
+  email_exacto: string | null;
+}
+
+function toFullRow(row: FullRow): FullUserSearchRow {
   return {
     id: row.id,
     firstName: row.nombre,
@@ -78,8 +83,11 @@ function toRow(row: SearchRow): UserSearchRow {
     roles: row.roles ?? [],
     active: row.activo === true,
     supervisedTournamentId: row.supervisa_torneo_id,
-    exactEmailMatch: row.email_exacto === true,
   };
+}
+
+function toRestrictedRow(row: RestrictedRow): RestrictedUserSearchRow {
+  return { id: row.id, firstName: row.nombre, lastName: row.apellido, email: row.email_exacto };
 }
 
 @Injectable()
@@ -88,18 +96,26 @@ export class PgUserSearchRepository extends UserSearchRepository {
     super();
   }
 
-  async search(criteria: UserSearchCriteria, limit: number): Promise<UserSearchRow[]> {
-    const { text, mode, excludeUserId } = criteria;
-    const result =
-      mode === 'full'
-        ? await this.db.query<SearchRow>(SEARCH_FULL_SQL, [
-            text,
-            containsPattern(text),
-            prefixPattern(text),
-            excludeUserId,
-            limit,
-          ])
-        : await this.db.query<SearchRow>(SEARCH_RESTRICTED_SQL, [text, prefixPattern(text), excludeUserId, limit]);
-    return result.rows.map(toRow);
+  async searchFull(criteria: UserSearchCriteria, limit: number): Promise<FullUserSearchRow[]> {
+    const { text, excludeUserId } = criteria;
+    const result = await this.db.query<FullRow>(SEARCH_FULL_SQL, [
+      text,
+      containsPattern(text),
+      prefixPattern(text),
+      excludeUserId,
+      limit,
+    ]);
+    return result.rows.map(toFullRow);
+  }
+
+  async searchRestricted(criteria: UserSearchCriteria, limit: number): Promise<RestrictedUserSearchRow[]> {
+    const { text, excludeUserId } = criteria;
+    const result = await this.db.query<RestrictedRow>(SEARCH_RESTRICTED_SQL, [
+      text,
+      prefixPattern(text),
+      excludeUserId,
+      limit,
+    ]);
+    return result.rows.map(toRestrictedRow);
   }
 }
