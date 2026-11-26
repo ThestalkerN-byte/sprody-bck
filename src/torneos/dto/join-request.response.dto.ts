@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PaginationMetaResponseDto } from '../../swagger/pagination-meta.response.dto.js';
 
 /** Solicitud de ingreso a un torneo privado. */
 export class JoinRequestResponseDto {
@@ -67,4 +68,57 @@ export class JoinRequestPendingResponseDto {
   /** Solicitud creada. */
   @ApiProperty({ type: () => JoinRequestResponseDto })
   solicitud!: JoinRequestResponseDto;
+}
+
+/** Datos del solicitante. El email solo lo ven quienes gestionan el torneo. */
+export class AdminJoinRequestUserResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'Ana' })
+  nombre!: string;
+
+  @ApiProperty({ nullable: true, type: String, example: 'Pérez' })
+  apellido!: string | null;
+
+  /** Visible solo para quien gestiona el torneo (este endpoint es exclusivo de gestores). */
+  @ApiProperty({ format: 'email', example: 'ana@example.com' })
+  email!: string;
+}
+
+/** Solicitud de ingreso vista desde el backoffice, con los datos del solicitante. */
+export class AdminJoinRequestResponseDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  torneoId!: string;
+
+  /** Igual a `solicitante.id`; se mantiene por compatibilidad. */
+  @ApiProperty({ format: 'uuid' })
+  usuarioId!: string;
+
+  @ApiProperty({ enum: ['pendiente', 'aceptada', 'rechazada'] })
+  estado!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  solicitadaEn!: string;
+
+  @ApiProperty({ format: 'date-time', nullable: true, type: String })
+  resueltaEn!: string | null;
+
+  /** Id de quien la resolvió, o null si está pendiente. */
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  resueltaPor!: string | null;
+
+  @ApiProperty({ type: AdminJoinRequestUserResponseDto })
+  solicitante!: AdminJoinRequestUserResponseDto;
+}
+
+export class AdminJoinRequestPageResponseDto {
+  @ApiProperty({ type: [AdminJoinRequestResponseDto] })
+  data!: AdminJoinRequestResponseDto[];
+
+  @ApiProperty({ type: PaginationMetaResponseDto })
+  meta!: PaginationMetaResponseDto;
 }

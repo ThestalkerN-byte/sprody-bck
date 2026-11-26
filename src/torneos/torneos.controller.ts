@@ -5,7 +5,6 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseEnumPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -22,7 +21,6 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
-  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -48,19 +46,20 @@ import { OptionalAuth } from '../auth/optional-auth.decorator.js';
 import { ListTournamentsQueryDto } from './dto/list-tournaments.query.dto.js';
 import { TournamentPageResponseDto } from './dto/tournament-page.response.dto.js';
 import { toTournamentPage } from './tournament-page.presenter.js';
-import { type JoinRequestStatus } from '../domain/tournament-join-request/iTournamentJoinRequest.js';
 import {
   toInvitationCreated,
   toInvitationTarget,
 } from './invitation.presenter.js';
 import { toPublicJoinRequest } from './join-request.presenter.js';
+import { toAdminJoinRequestPage } from './join-request-admin.presenter.js';
+import { ListJoinRequestsQueryDto } from './dto/list-join-requests.query.dto.js';
 import { CreateTournamentDto } from './dto/create-tournament.dto.js';
 import { UpdateTournamentDto } from './dto/update-tournament.dto.js';
 import { AssignSupervisorDto } from './dto/assign-supervisor.dto.js';
 import {
   toAssignedSupervisor,
   toPublicSupervisor,
-} from './supervisor.presenter.js';
+} from './supervisor-admin.presenter.js';
 import { toPublicTournament } from './tournament.presenter.js';
 import { ApiErrors } from '../swagger/api-errors.decorator.js';
 import { TournamentResponseDto } from './dto/tournament.response.dto.js';
@@ -68,6 +67,7 @@ import {
   JoinedResponseDto,
   JoinRequestPendingResponseDto,
   JoinRequestResponseDto,
+  AdminJoinRequestPageResponseDto,
 } from './dto/join-request.response.dto.js';
 import {
   AssignedSupervisorResponseDto,
@@ -82,11 +82,6 @@ import {
 function toDate(value: string | null | undefined): Date | null | undefined {
   return typeof value === 'string' ? new Date(value) : value;
 }
-const ESTADOS = {
-  pendiente: 'pendiente',
-  aceptada: 'aceptada',
-  rechazada: 'rechazada',
-} as const;
 
 /** Pedidos por minuto por IP para GET /torneos. */
 export const LISTADO_POR_MINUTO = 60;
@@ -336,41 +331,47 @@ export class TorneosController {
 
   @Get(':torneoId/solicitudes')
   @Roles('ADMIN', 'SUPERVISOR')
+  // Devuelve emails y la búsqueda los incluye por subcadena: se limita aunque sea solo para gestores.
+  @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Listar solicitudes de ingreso',
     description:
-      'Lista las solicitudes de ingreso del torneo, opcionalmente filtradas por estado. ' +
-      'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403).',
+      'Listado paginado de las solicitudes de ingreso del torneo, de la más vieja a la más nueva (FIFO). ' +
+      'Solo el organizador o un supervisor de ese torneo, o SADMIN (si no, 403). ' +
+      'El estado se pide con el query `estado` (pendiente, aceptada o rechazada): **no hay filtro por defecto**, ' +
+      'sin `estado` devuelve todas. Para la bandeja de pendientes usar `estado=pendiente`. ' +
+      '`busqueda` encuentra por parte del nombre, apellido o email del solicitante. ' +
+      'Cada solicitud incluye `solicitante` con nombre, apellido y email. ' +
+      'Cambio respecto de la versión anterior: la respuesta es `{ data, meta }` y ya no un array. ' +
+      `Máximo ${LISTADO_POR_MINUTO} pedidos por minuto por IP (429).`,
   })
   @ApiParam({
     name: 'torneoId',
     format: 'uuid',
     description: 'Identificador del torneo',
   })
-  @ApiQuery({
-    name: 'estado',
-    required: false,
-    enum: ['pendiente', 'aceptada', 'rechazada'],
-    description: 'Filtra por estado de la solicitud; sin valor devuelve todas',
-  })
   @ApiOkResponse({
-    type: [JoinRequestResponseDto],
-    description: 'Solicitudes del torneo',
+    type: AdminJoinRequestPageResponseDto,
+    description: 'Página de solicitudes del torneo',
   })
-  @ApiErrors(400, 401, 404)
+  @ApiErrors(400, 401, 403, 404, 429)
   async solicitudes(
     @Param('torneoId', ParseUUIDPipe) torneoId: string,
-    @Query('estado', new ParseEnumPipe(ESTADOS, { optional: true }))
-    estado: JoinRequestStatus | undefined,
+    @Query() query: ListJoinRequestsQueryDto,
     @Req() request: AuthRequest,
   ) {
     const auth = requireAuth(request);
-    const requests = await this.listJoinRequests.execute(
+    const page = await this.listJoinRequests.execute(
       { userId: auth.user.id, roles: auth.roles },
       torneoId as typeof auth.user.id,
-      estado,
+      {
+        page: query.page,
+        limit: query.limit,
+        status: query.estado,
+        search: query.busqueda,
+      },
     );
-    return requests.map(toPublicJoinRequest);
+    return toAdminJoinRequestPage(page);
   }
 
   @Post(':torneoId/supervisores')
@@ -507,7 +508,7 @@ export class TorneosController {
       { userId: auth.user.id, roles: auth.roles },
       torneoId as typeof auth.user.id,
     );
-    return supervisors.map(toPublicSupervisor);
+    return supervisors.map((s) => toPublicSupervisor(s));
   }
 
   @Post('solicitudes/:solicitudId/aceptar')

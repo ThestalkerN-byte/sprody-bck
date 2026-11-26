@@ -5,6 +5,12 @@ import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module.js';
 import { LOGINS_POR_MINUTO } from './../src/auth/auth.controller.js';
 import { ConnectionManager } from './../src/infrastructure/database/connectionManager.js';
+import { TokenIssuer } from './../src/domain/auth/token-issuer.js';
+import { UserRepository } from './../src/domain/auth/user.repository.js';
+import { RoleRepository } from './../src/domain/auth/role.repository.js';
+import { PEDIDOS_POR_MINUTO_DEFAULT } from './../src/app.module.js';
+
+const ME = '22222222-2222-4222-8222-222222222222';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -18,6 +24,17 @@ describe('AppController (e2e)', () => {
         onModuleInit: async () => undefined,
         onModuleDestroy: async () => undefined,
       })
+      .overrideProvider(TokenIssuer)
+      .useValue({ verifyAccess: () => ({ sub: ME, passwordUpdatedAt: null }) })
+      .overrideProvider(UserRepository)
+      .useValue({
+        findById: async (id: string) => ({
+          id, active: true, passwordUpdatedAt: null, mustChangePassword: false,
+          email: 'a@b.com', name: 'Ana', lastName: null,
+        }),
+      })
+      .overrideProvider(RoleRepository)
+      .useValue({ findNamesByUserId: async () => ['JUGADOR'] })
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -46,10 +63,20 @@ describe('AppController (e2e)', () => {
     await request(server).post('/auth/login').send({}).expect(429);
   });
 
-  it('una ruta sin @Throttle propio usa el límite global', async () => {
+  it('una ruta autenticada sin @Throttle propio usa el límite global por usuario', async () => {
     const server = app.getHttpServer();
-    for (let i = 0; i < 120; i++) await request(server).get('/auth/me');
-    await request(server).get('/auth/me').expect(429);
+    for (let i = 0; i < PEDIDOS_POR_MINUTO_DEFAULT; i++) {
+      const res = await request(server).get('/auth/me').set('Authorization', 'Bearer x');
+      expect(res.status).not.toBe(429);
+    }
+    await request(server).get('/auth/me').set('Authorization', 'Bearer x').expect(429);
+  });
+
+  it('sin sesión, una ruta protegida responde 401 antes de contar el límite', async () => {
+    const server = app.getHttpServer();
+    for (let i = 0; i < PEDIDOS_POR_MINUTO_DEFAULT + 1; i++) {
+      await request(server).get('/auth/me').expect(401);
+    }
   });
 
   afterEach(async () => {

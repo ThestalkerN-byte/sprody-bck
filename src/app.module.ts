@@ -1,6 +1,4 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
@@ -10,15 +8,14 @@ import { DatabaseModule } from './infrastructure/database/database.module.js';
 import { TorneosModule } from './torneos/torneos.module.js';
 import { UsuariosModule } from './usuarios/usuarios.module.js';
 
-/** Límite por defecto para toda la API (por IP y por minuto). Las rutas sensibles bajan este valor con @Throttle. */
-export const PEDIDOS_POR_MINUTO_DEFAULT = 120;
+export { PEDIDOS_POR_MINUTO_DEFAULT } from './infrastructure/http/user-throttler.guard.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
-    // ThrottlerGuard es global (APP_GUARD): toda ruta tiene límite por IP aunque no declare @Throttle.
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: PEDIDOS_POR_MINUTO_DEFAULT }]),
+    // El límite de pedidos (ThrottlerModule + UserThrottlerGuard global) vive en AuthModule: el
+    // guard tiene que correr después de autenticar para contar por usuario.
     DatabaseModule,
     GeoModule,
     AuthModule,
@@ -33,6 +30,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
   ],
   controllers: [AppController],
-  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [AppService],
 })
 export class AppModule {}

@@ -102,6 +102,12 @@ COMMENT ON COLUMN usuarios.provincia_id IS 'Id de provincia de Countries States 
 COMMENT ON COLUMN usuarios.ciudad_id IS 'Id de ciudad de Countries States Cities Database.';
 
 CREATE UNIQUE INDEX usuarios_email_uk ON usuarios (lower(email));
+-- Buscador de usuarios (GET /usuarios): ILIKE sobre email, nombre, apellido y "nombre apellido".
+CREATE INDEX usuarios_email_trgm_idx ON usuarios USING gin (email gin_trgm_ops);
+CREATE INDEX usuarios_nombre_trgm_idx ON usuarios USING gin (nombre gin_trgm_ops);
+CREATE INDEX usuarios_apellido_trgm_idx ON usuarios USING gin (apellido gin_trgm_ops);
+CREATE INDEX usuarios_nombre_completo_trgm_idx
+  ON usuarios USING gin ((nombre || ' ' || COALESCE(apellido, '')) gin_trgm_ops);
 
 CREATE TABLE usuario_roles (
   usuario_id uuid NOT NULL,
@@ -362,7 +368,8 @@ COMMENT ON COLUMN torneo_solicitudes.resuelta_en IS 'Momento de la resolucion. Q
 COMMENT ON COLUMN torneo_solicitudes.resuelta_por IS 'Organizador, supervisor del torneo o superadmin que resolvio la solicitud. Queda vacio mientras esta pendiente.';
 
 CREATE UNIQUE INDEX torneo_solicitudes_pendiente_uk ON torneo_solicitudes (torneo_id, usuario_id) WHERE estado = 'pendiente';
-CREATE INDEX torneo_solicitudes_torneo_id_estado_idx ON torneo_solicitudes (torneo_id, estado);
+-- Listado paginado del backoffice: filtra por torneo y estado y recorre en orden FIFO (solicitada_en, id).
+CREATE INDEX torneo_solicitudes_torneo_estado_fecha_idx ON torneo_solicitudes (torneo_id, estado, solicitada_en, id);
 CREATE INDEX torneo_solicitudes_usuario_id_idx ON torneo_solicitudes (usuario_id);
 CREATE INDEX torneo_solicitudes_resuelta_por_idx ON torneo_solicitudes (resuelta_por);
 

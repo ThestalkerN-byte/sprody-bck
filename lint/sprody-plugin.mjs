@@ -40,11 +40,14 @@ export default {
     'no-sensitive-in-presenter': {
       create(ctx) {
         if (!/presenter\.ts$/.test(ctx.filename)) return {};
+        // El email solo puede salir por presenters de administración (*-admin.presenter.ts), que la
+        // regla admin-presenter-scope restringe a handlers con @Roles.
+        const adminPresenter = /-admin\.presenter\.ts$/.test(ctx.filename);
         return {
           MemberExpression(node) {
-            if (!node.computed && SENSITIVE.has(node.property.name)) {
-              ctx.report({ node, message: `Campo sensible '${node.property.name}' en un presenter.` });
-            }
+            if (node.computed || !SENSITIVE.has(node.property.name)) return;
+            if (adminPresenter && node.property.name === 'email') return;
+            ctx.report({ node, message: `Campo sensible '${node.property.name}' en un presenter.` });
           },
         };
       },
@@ -102,14 +105,15 @@ export default {
         };
       },
     },
-    // @UseGuards(ThrottlerGuard) con el guard ya global: cada pedido se cuenta dos veces.
+    // @UseGuards(ThrottlerGuard | UserThrottlerGuard) con el guard ya global: cada pedido se cuenta dos veces.
     'no-local-throttler-guard': {
       create(ctx) {
+        const GUARDS = new Set(['ThrottlerGuard', 'UserThrottlerGuard']);
         return {
           Decorator(node) {
             const e = node.expression;
-            if (e.type === 'CallExpression' && e.callee.name === 'UseGuards' && e.arguments.some((a) => a.name === 'ThrottlerGuard')) {
-              ctx.report({ node, message: 'ThrottlerGuard ya es global (APP_GUARD): no lo repitas con @UseGuards.' });
+            if (e.type === 'CallExpression' && e.callee.name === 'UseGuards' && e.arguments.some((a) => GUARDS.has(a.name))) {
+              ctx.report({ node, message: 'El límite de pedidos ya es global (UserThrottlerGuard como APP_GUARD): no lo repitas con @UseGuards.' });
             }
           },
         };
@@ -189,6 +193,48 @@ export default {
             }
           },
         };
+      },
+    },
+    // Presenters de administración (*-admin.presenter.ts) devuelven datos sensibles como el email:
+    // solo se pueden importar desde un controller y usar en handlers con @Roles.
+    'admin-presenter-scope': {
+      create(ctx) {
+        const f = ctx.filename;
+        if (/-admin\.presenter(\.spec)?\.ts$/.test(f)) return {};
+        const isCtrl = /\.controller\.ts$/.test(f);
+        const adminFns = new Set();
+        return {
+          ImportDeclaration(node) {
+            if (!/-admin\.presenter(\.js)?$/.test(node.source.value)) return;
+            if (!isCtrl) {
+              ctx.report({ node, message: 'Presenter admin (con datos sensibles) importado fuera de un controller.' });
+              return;
+            }
+            for (const s of node.specifiers) adminFns.add(s.local.name);
+          },
+          CallExpression(node) {
+            if (node.callee.type !== 'Identifier' || !adminFns.has(node.callee.name)) return;
+            let p = node.parent;
+            while (p && p.type !== 'MethodDefinition') p = p.parent;
+            if (!p || !(p.decorators ?? []).some((d) => decoName(d) === 'Roles')) {
+              ctx.report({ node, message: 'Presenter admin usado en un handler sin @Roles.' });
+            }
+          },
+        };
+      },
+    },
+    // LIKE/ILIKE con un parámetro y sin ESCAPE: los patrones de sql-like.ts escapan % _ \ con
+    // barra invertida; sin ESCAPE '\' esos escapes dejan de valer y vuelven a ser comodines.
+    'like-requires-escape': {
+      create(ctx) {
+        const check = (node) => {
+          const t = textOf(node);
+          if (!t) return;
+          for (const m of t.matchAll(/\b(I?LIKE)\s+(\$\d+)(?!\s+ESCAPE\b)/gi)) {
+            ctx.report({ node, message: `${m[1]} ${m[2]} sin ESCAPE '\\\\': usar containsPattern/prefixPattern + ESCAPE.` });
+          }
+        };
+        return { Literal: check, TemplateLiteral: check };
       },
     },
   },
