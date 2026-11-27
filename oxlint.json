@@ -24,7 +24,8 @@
     "sprody/lock-result-checked": "error",
     "sprody/admin-presenter-scope": "error",
     "sprody/like-requires-escape": "error",
-    "sprody/session-cache-control": "error"
+    "sprody/session-cache-control": "error",
+    "sprody/permission-before-state": "error"
   },
   "overrides": [
     {

@@ -29,8 +29,8 @@ export class CreateMatch {
   ): Promise<ScheduledMatch> {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
-    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
+    if (tournament.isFinished) throw new TournamentFinishedError();
     if (input.homeTeamId === input.awayTeamId) {
       throwIfErrors([{ field: 'visitanteId', message: 'Debe ser distinto del equipo local' }]);
     }

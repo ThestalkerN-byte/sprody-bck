@@ -97,6 +97,13 @@ Las rutas `@OptionalAuth()` cuentan como con sesión: su respuesta también camb
 
 **Limitación:** solo ve `@Header` con texto literal. No ve headers puestos a mano con `res.setHeader` ni en un interceptor.
 
+## `sprody/permission-before-state`
+**Qué marca:** en `src/application/` (salvo specs), un método o función que lee `<algo>.isFinished` antes de llamar a `assertCanManage` o `assertIsOrganizer`.
+
+**Qué previene:** que quien no gestiona un torneo se entere de su estado. Salió de la revisión de eliminar partido: `DELETE .../partidos/:partidoId` chequea el permiso primero, pero agregar equipo, crear y editar partido, cargar resultado y resolver solicitudes miraban antes si el torneo estaba finalizado. Un ADMIN o SUPERVISOR cualquiera recibía `409` con `motivo: "torneo_finalizado"` (desde ese cambio, todo 409 de torneo finalizado lo trae) en vez de `403`, y así sabía el estado de un torneo privado que no puede ver. El orden correcto es: torneo inexistente (404) → permiso (403) → estado (409) → el resto.
+
+**Limitaciones:** solo ve `isFinished` y las dos funciones de permiso por nombre, dentro del mismo método. No ve un permiso chequeado en otra función ni otros estados (por ejemplo, el plazo de pronósticos). Los casos de uso sin permiso de gestión (unirse, pronosticar) no los marca.
+
 ## Reglas de oxlint activadas
 
 | Regla | Qué previene |

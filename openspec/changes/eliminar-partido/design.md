@@ -17,9 +17,9 @@
 ### Errores, en el orden en que se evalúan
 | # | Código | Cuándo | Error de aplicación | Cuerpo |
 |---|---|---|---|---|
-| 1 | 400 | UUID inválido, query inválida o desconocida | (Nest) | formato estándar de `ValidationPipe` |
-| 2 | 401 | sin sesión | (guard) | |
-| 3 | 403 | rol global sin `ADMIN`/`SUPERVISOR`/`SADMIN` (lo corta `RolesGuard`) | (guard) | |
+| 1 | 401 | sin sesión | (guard) | |
+| 2 | 403 | debe cambiar la contraseña (`MustChangePasswordGuard`) o rol global sin `ADMIN`/`SUPERVISOR`/`SADMIN` (`RolesGuard`) | (guard) | |
+| 3 | 400 | UUID inválido, query inválida, repetida o desconocida (los pipes corren después de los guards) | (Nest) | formato estándar de `ValidationPipe` |
 | 4 | 404 | el torneo no existe | `TournamentNotFoundError` | `{ statusCode, message, error }` |
 | 5 | 403 | no gestiona **ese** torneo | `NotAllowedToManageTournamentError` | |
 | 6 | 409 | torneo finalizado (pre-chequeo en el caso de uso y re-chequeo en `lockTournament`) | `TournamentFinishedError` | `motivo: "torneo_finalizado"` **(d6)** |
@@ -28,7 +28,7 @@
 | 9 | 409 | pendiente con pronósticos y sin `borrarPronosticos=true` **(d1)** | `MatchHasPredictionsError(n)` (nuevo) | `motivo: "con_pronosticos"`, `pronosticos: n` |
 | 10 | 429 | más de `ESCRITURAS_POR_MINUTO` (30) por minuto | (throttler) | |
 
-- Se chequea el permiso (5) **antes** que el estado (6) y que el partido (7): quien no gestiona el torneo recibe 403 sin enterarse de si está finalizado ni de si el partido existe. `UpdateMatch` hoy chequea finalizado antes del permiso; no se toca en este cambio.
+- Se chequea el permiso (5) **antes** que el estado (6) y que el partido (7): quien no gestiona el torneo recibe 403 sin enterarse de si está finalizado ni de si el partido existe. `AddTournamentTeam`, `CreateMatch`, `UpdateMatch`, `RecordMatchResult` y `ResolveJoinRequest` chequeaban finalizado antes del permiso; desde la revisión quedan en el mismo orden y lo vigila la regla de lint `sprody/permission-before-state`.
 - `MatchHasPredictionsError` se mapea a 409 en `TournamentErrorFilter.translate`, y el filtro agrega `motivo` (`reasonOf`) y `pronosticos` al cuerpo **(d6)**.
 - `motivo` sale de un campo `reason: ConflictReason` del error: `MatchHasPredictionsError` y `TournamentFinishedError` lo tienen siempre (así **todo** 409 de torneo finalizado de la API trae `motivo: "torneo_finalizado"`, es un campo nuevo y no rompe nada); `MatchNotEditableError` lo tiene opcional y solo este endpoint lo pasa (`partido_jugado`). El `PATCH` de partido sigue sin `motivo`.
 

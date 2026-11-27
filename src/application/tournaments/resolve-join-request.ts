@@ -28,8 +28,8 @@ export class ResolveJoinRequest {
     if (!request) throw new JoinRequestNotFoundError();
     const tournament = await this.tournaments.findById(request.tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
-    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
+    if (tournament.isFinished) throw new TournamentFinishedError();
     if (request.status !== 'pendiente') throw new JoinRequestAlreadyResolvedError();
 
     const resolved = await this.requests.resolve(

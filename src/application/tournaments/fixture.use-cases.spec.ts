@@ -18,6 +18,7 @@ import {
 } from './errors.js';
 import { ListMatches } from './list-matches.js';
 import { ListTournamentTeams } from './list-tournament-teams.js';
+import { RecordMatchResult } from './record-match-result.js';
 import { UpdateMatch } from './update-match.js';
 
 const id = () => randomUUID() as UUID;
@@ -136,6 +137,29 @@ describe('fixture: casos de uso', () => {
       });
       expect(created.predictionsCloseAt).toEqual(deadline);
       expect(fixture.createMatch).toHaveBeenCalledWith(expect.objectContaining({ tournamentId: t.id, round: 1 }));
+    });
+
+    it('torneo finalizado: quien no gestiona recibe 403 (no se entera del estado); el gestor, 409', async () => {
+      const t = tournament('privado', null, 'finalizado');
+      tournaments.findById.mockResolvedValue(t);
+      const addTeam = new AddTournamentTeam(tournaments as never, supervisors as never, fixture as never);
+      const results = { record: vi.fn() };
+      const record = new RecordMatchResult(tournaments as never, supervisors as never, results as never);
+      const intruso = { userId: id(), roles: ['ADMIN'] };
+      const calls = [
+        (a: typeof org) => addTeam.execute(a, t.id, 'A'),
+        (a: typeof org) => create.execute(a, t.id, { round: 1, homeTeamId: id(), awayTeamId: id(), date: null }),
+        (a: typeof org) => update.execute(a, t.id, id(), { date: null }),
+        (a: typeof org) => record.execute(a, t.id, id(), { home: 1, away: 0 }),
+      ];
+      for (const call of calls) {
+        await expect(call(intruso)).rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
+        await expect(call(org)).rejects.toBeInstanceOf(TournamentFinishedError);
+      }
+      expect(fixture.addTeam).not.toHaveBeenCalled();
+      expect(fixture.createMatch).not.toHaveBeenCalled();
+      expect(fixture.updateMatch).not.toHaveBeenCalled();
+      expect(results.record).not.toHaveBeenCalled();
     });
 
     it('un jugador no puede crear partidos', async () => {

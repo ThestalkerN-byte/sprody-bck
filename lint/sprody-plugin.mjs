@@ -267,6 +267,43 @@ export default {
         };
       },
     },
+    // En un caso de uso, el estado del torneo (`isFinished`) se mira recién después del permiso
+    // (assertCanManage / assertIsOrganizer): si no, quien no gestiona un torneo privado recibe
+    // 409 `motivo: "torneo_finalizado"` en vez de 403 y aprende su estado.
+    'permission-before-state': {
+      create(ctx) {
+        if (!/src\/application\/.+\.ts$/.test(ctx.filename) || /\.spec\.ts$/.test(ctx.filename)) return {};
+        const PERMISSION = new Set(['assertCanManage', 'assertIsOrganizer']);
+        const stack = [];
+        const enter = (node) => stack.push({ node, state: null, permission: null });
+        const exit = () => {
+          const f = stack.pop();
+          if (f?.state && f.permission && f.state.start < f.permission.start) {
+            ctx.report({
+              node: f.state,
+              message:
+                'Estado del torneo (isFinished) chequeado antes del permiso: quien no gestiona aprende que está finalizado. Mové el chequeo después de assertCanManage/assertIsOrganizer.',
+            });
+          }
+        };
+        return {
+          FunctionDeclaration: enter,
+          'FunctionDeclaration:exit': exit,
+          MethodDefinition: enter,
+          'MethodDefinition:exit': exit,
+          MemberExpression(node) {
+            const f = stack.at(-1);
+            if (f && !f.state && !node.computed && node.property.name === 'isFinished') f.state = node;
+          },
+          CallExpression(node) {
+            const f = stack.at(-1);
+            if (f && !f.permission && node.callee.type === 'Identifier' && PERMISSION.has(node.callee.name)) {
+              f.permission = node;
+            }
+          },
+        };
+      },
+    },
     // LIKE/ILIKE con un parámetro y sin ESCAPE: los patrones de sql-like.ts escapan % _ \ con
     // barra invertida; sin ESCAPE '\' esos escapes dejan de valer y vuelven a ser comodines.
     'like-requires-escape': {
