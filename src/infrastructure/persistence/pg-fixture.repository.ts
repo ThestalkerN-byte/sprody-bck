@@ -20,6 +20,7 @@ import {
   MatchNotFoundError,
   RoundNotFoundError,
   TeamAlreadyPlaysInRoundError,
+  TeamHasMatchesError,
   TeamNotFoundError,
   TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
@@ -162,6 +163,26 @@ export class PgFixtureRepository extends FixtureRepository {
         if (isUniqueViolation(error)) throw new DuplicateTeamError();
         throw error;
       }
+    });
+  }
+
+  async removeTeam(tournamentId: UUID, teamId: UUID): Promise<void> {
+    await this.db.withTransaction(async (client) => {
+      // Bajo el lock del torneo nadie crea ni edita partidos en paralelo (rechaza finalizado).
+      if (!(await lockTournament(client, tournamentId))) throw new TournamentNotFoundError();
+      const team = await client.query<{ partidos: number }>(
+        `SELECT (SELECT count(*)::int FROM partidos p
+                 WHERE p.torneo_equipo_local_id = te.id OR p.torneo_equipo_visitante_id = te.id) AS partidos
+         FROM torneo_equipos te
+         WHERE te.torneo_id = $1 AND te.id = $2
+         FOR UPDATE OF te`,
+        [tournamentId, teamId],
+      );
+      const row = team.rows[0];
+      if (!row) throw new TeamNotFoundError();
+      const matches = Number(row.partidos);
+      if (matches > 0) throw new TeamHasMatchesError(matches);
+      await client.query('DELETE FROM torneo_equipos WHERE id = $1', [teamId]);
     });
   }
 

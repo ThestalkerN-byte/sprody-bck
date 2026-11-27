@@ -13,11 +13,13 @@ import {
   NotAllowedToManageTournamentError,
   NotAllowedToViewTournamentError,
   RoundNotFoundError,
+  TeamHasMatchesError,
   TournamentFinishedError,
   TournamentNotFoundError,
 } from './errors.js';
 import { ListMatches } from './list-matches.js';
 import { ListTournamentTeams } from './list-tournament-teams.js';
+import { RemoveTournamentTeam } from './remove-tournament-team.js';
 import { RecordMatchResult } from './record-match-result.js';
 import { UpdateMatch } from './update-match.js';
 
@@ -57,6 +59,7 @@ describe('fixture: casos de uso', () => {
     createMatch: vi.fn(),
     updateMatch: vi.fn(),
     deleteMatch: vi.fn(),
+    removeTeam: vi.fn(),
     roundFixture: vi.fn(),
   };
   const audit = { record: vi.fn() };
@@ -304,6 +307,41 @@ describe('fixture: casos de uso', () => {
         throw new Error('log caído');
       });
       await expect(useCase.execute(org, t.id, id(), false)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('RemoveTournamentTeam', () => {
+    const useCase = new RemoveTournamentTeam(tournaments as never, supervisors as never, fixture as never);
+
+    it('404 sin torneo; 403 si no gestiona, antes de mirar si está finalizado', async () => {
+      tournaments.findById.mockResolvedValue(null);
+      await expect(useCase.execute(org, id(), id())).rejects.toBeInstanceOf(TournamentNotFoundError);
+      tournaments.findById.mockResolvedValue(tournament('publico', null, 'finalizado'));
+      await expect(useCase.execute(jugador, id(), id())).rejects.toBeInstanceOf(
+        NotAllowedToManageTournamentError,
+      );
+      expect(fixture.removeTeam).not.toHaveBeenCalled();
+    });
+
+    it('409 si el torneo está finalizado, sin tocar el repositorio', async () => {
+      tournaments.findById.mockResolvedValue(tournament('publico', null, 'finalizado'));
+      await expect(useCase.execute(org, id(), id())).rejects.toBeInstanceOf(TournamentFinishedError);
+      expect(fixture.removeTeam).not.toHaveBeenCalled();
+    });
+
+    it('organizador, supervisor de ese torneo y SADMIN pueden; propaga el 409 del repo', async () => {
+      const t = tournament('privado');
+      const team = id();
+      tournaments.findById.mockResolvedValue(t);
+      await useCase.execute(org, t.id, team);
+      expect(fixture.removeTeam).toHaveBeenLastCalledWith(t.id, team);
+      supervisors.isSupervisorOf.mockResolvedValue(true);
+      await useCase.execute({ userId: id(), roles: ['SUPERVISOR'] }, t.id, team);
+      supervisors.isSupervisorOf.mockResolvedValue(false);
+      await useCase.execute({ userId: id(), roles: ['SADMIN'] }, t.id, team);
+      expect(fixture.removeTeam).toHaveBeenCalledTimes(3);
+      fixture.removeTeam.mockRejectedValue(new TeamHasMatchesError(2));
+      await expect(useCase.execute(org, t.id, team)).rejects.toBeInstanceOf(TeamHasMatchesError);
     });
   });
 

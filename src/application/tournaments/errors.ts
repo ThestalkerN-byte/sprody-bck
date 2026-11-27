@@ -6,7 +6,11 @@ export abstract class TournamentApplicationError extends AuthApplicationError {}
  * Motivo de un 409 que el front necesita distinguir sin comparar el texto del mensaje
  * (campo `motivo` del cuerpo). Lo llevan solo los errores que lo declaran.
  */
-export type ConflictReason = 'con_pronosticos' | 'partido_jugado' | 'torneo_finalizado';
+export type ConflictReason =
+  | 'con_pronosticos'
+  | 'partido_jugado'
+  | 'torneo_finalizado'
+  | 'equipo_con_partidos';
 
 export class TournamentNotFoundError extends TournamentApplicationError {
   constructor() {
@@ -178,6 +182,18 @@ export class MatchHasPredictionsError extends TournamentApplicationError {
     super(
       `El partido tiene ${predictions} ${predictions === 1 ? 'pronóstico' : 'pronósticos'}: ` +
         'para eliminarlo igual enviá borrarPronosticos=true',
+    );
+  }
+}
+
+/** El equipo juega partidos del torneo: hay que eliminarlos (o reasignarlos) antes de quitarlo. */
+export class TeamHasMatchesError extends TournamentApplicationError {
+  readonly reason: ConflictReason = 'equipo_con_partidos';
+
+  constructor(readonly matches: number) {
+    super(
+      `El equipo juega ${matches} ${matches === 1 ? 'partido' : 'partidos'} en este torneo: ` +
+        'eliminalos o cambiá los equipos antes de quitarlo',
     );
   }
 }

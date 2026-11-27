@@ -18,6 +18,7 @@ import { AddTournamentTeam } from '../application/tournaments/add-tournament-tea
 import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
 import { CreateMatch } from '../application/tournaments/create-match.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
+import { RemoveTournamentTeam } from '../application/tournaments/remove-tournament-team.js';
 import { DeleteMatch } from '../application/tournaments/delete-match.js';
 import { MatchDeletionAudit } from '../domain/match/match-deletion-audit.js';
 import { LogMatchDeletionAudit } from '../infrastructure/logging/log-match-deletion.audit.js';
@@ -58,6 +59,7 @@ describe('TorneosModule', () => {
     expect(module.get(CreateMatch)).toBeInstanceOf(CreateMatch);
     expect(module.get(UpdateMatch)).toBeInstanceOf(UpdateMatch);
     expect(module.get(DeleteMatch)).toBeInstanceOf(DeleteMatch);
+    expect(module.get(RemoveTournamentTeam)).toBeInstanceOf(RemoveTournamentTeam);
     expect(module.get(MatchDeletionAudit)).toBeInstanceOf(LogMatchDeletionAudit);
     expect(module.get(ListMatches)).toBeInstanceOf(ListMatches);
     expect(module.get(UpsertPrediction)).toBeInstanceOf(UpsertPrediction);

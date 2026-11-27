@@ -29,6 +29,7 @@ import { AddTournamentTeam } from '../application/tournaments/add-tournament-tea
 import { CreateMatch } from '../application/tournaments/create-match.js';
 import { DeleteMatch } from '../application/tournaments/delete-match.js';
 import { ListMatches } from '../application/tournaments/list-matches.js';
+import { RemoveTournamentTeam } from '../application/tournaments/remove-tournament-team.js';
 import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
 import { UpsertPrediction } from '../application/tournaments/upsert-prediction.js';
@@ -68,6 +69,7 @@ import { LISTADO_POR_MINUTO } from './torneos.controller.js';
 export const ESCRITURAS_POR_MINUTO = 30;
 
 const TORNEO_PARAM = { name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' };
+const EQUIPO_PARAM = { name: 'equipoId', format: 'uuid', description: 'Identificador del equipo en el torneo' };
 const PARTIDO_PARAM = { name: 'partidoId', format: 'uuid', description: 'Identificador del partido' };
 
 function actorOf(request: AuthRequest): TournamentActor {
@@ -99,6 +101,7 @@ export class PartidosController {
     private readonly listMyPredictions: ListMyPredictions,
     private readonly recordResult: RecordMatchResult,
     private readonly deleteMatch: DeleteMatch,
+    private readonly removeTeam: RemoveTournamentTeam,
   ) {}
 
   @Post(':torneoId/equipos')
@@ -122,6 +125,32 @@ export class PartidosController {
   ) {
     const team = await this.addTeam.execute(actorOf(request), torneoId as UUID, body.nombre);
     return toPublicTeam(team);
+  }
+
+  @Delete(':torneoId/equipos/:equipoId')
+  @HttpCode(204)
+  @Roles('ADMIN', 'SUPERVISOR')
+  @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Quitar equipo del torneo',
+    description:
+      'Quita un equipo del torneo y responde 204 sin cuerpo. El equipo sigue disponible para otros torneos. ' +
+      'Solo el organizador, un supervisor de ese torneo o SADMIN (si no, 403). Un equipo de otro torneo responde 404. ' +
+      'Si el equipo juega algún partido del torneo responde 409 con `motivo: "equipo_con_partidos"` y `partidos` ' +
+      '(la cantidad): hay que eliminar o editar esos partidos antes. Un torneo finalizado responde 409 ' +
+      '(`motivo: "torneo_finalizado"`). ' +
+      `Máximo ${ESCRITURAS_POR_MINUTO} escrituras por minuto por IP (429).`,
+  })
+  @ApiParam(TORNEO_PARAM)
+  @ApiParam(EQUIPO_PARAM)
+  @ApiNoContentResponse({ description: 'Equipo quitado del torneo' })
+  @ApiErrors(400, 401, 403, 404, 409, 429)
+  async quitarEquipo(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Param('equipoId', ParseUUIDPipe) equipoId: string,
+    @Req() request: AuthRequest,
+  ): Promise<void> {
+    await this.removeTeam.execute(actorOf(request), torneoId as UUID, equipoId as UUID);
   }
 
   @Get(':torneoId/equipos')

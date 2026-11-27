@@ -45,6 +45,7 @@ import { AddTournamentTeam } from '../application/tournaments/add-tournament-tea
 import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
 import { CreateMatch } from '../application/tournaments/create-match.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
+import { RemoveTournamentTeam } from '../application/tournaments/remove-tournament-team.js';
 import { DeleteMatch } from '../application/tournaments/delete-match.js';
 import { MatchDeletionAudit } from '../domain/match/match-deletion-audit.js';
 import { LogMatchDeletionAudit } from '../infrastructure/logging/log-match-deletion.audit.js';
@@ -150,6 +151,15 @@ import { RecordMatchResult } from '../application/tournaments/record-match-resul
         s: TournamentSupervisorRepository,
         f: FixtureRepository,
       ) => new AddTournamentTeam(t, s, f),
+      inject: [TournamentRepository, TournamentSupervisorRepository, FixtureRepository],
+    },
+    {
+      provide: RemoveTournamentTeam,
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+        f: FixtureRepository,
+      ) => new RemoveTournamentTeam(t, s, f),
       inject: [TournamentRepository, TournamentSupervisorRepository, FixtureRepository],
     },
     {
