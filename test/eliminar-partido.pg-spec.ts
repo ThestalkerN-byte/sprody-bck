@@ -393,6 +393,35 @@ describe.skipIf(!url)('Eliminar partido contra Postgres', () => {
       expect((await standings(t))[0]).toMatchObject({ puntos: 0, primer_pronostico: null });
     });
 
+    it('finalizar en paralelo: nunca se borra un partido de un torneo finalizado', async () => {
+      // Eliminación primero: era el último pendiente, así que después se puede finalizar.
+      const t1 = await pg.tournament(admin);
+      const played1 = await newMatch(t1, 1);
+      await record.execute(org(), t1, played1, { home: 0, away: 0 });
+      const pending1 = await newMatch(t1, 2);
+      const [del1, fin1] = await inOrder(
+        t1,
+        () => del.execute(org(), t1, pending1, false),
+        () => finish.execute(org(), t1),
+      );
+      expect(del1.status).toBe('fulfilled');
+      expect(fin1.status).toBe('fulfilled');
+      expect(await exists(pending1)).toBe(false);
+
+      // Finalización primero: el partido jugado no se puede borrar y el torneo ya cerró bajo el lock.
+      const t2 = await pg.tournament(admin);
+      const played2 = await newMatch(t2, 1);
+      await record.execute(org(), t2, played2, { home: 0, away: 0 });
+      const [fin2, del2] = await inOrder(
+        t2,
+        () => finish.execute(org(), t2),
+        () => del.execute(org(), t2, played2, true),
+      );
+      expect(fin2.status).toBe('fulfilled');
+      expect(del2.status === 'rejected' && del2.reason).toBeInstanceOf(TournamentFinishedError);
+      expect(await exists(played2)).toBe(true);
+    });
+
     it('doble eliminación: la segunda responde 404', async () => {
       const t = await pg.tournament(admin);
       const m = await newMatch(t, 1);

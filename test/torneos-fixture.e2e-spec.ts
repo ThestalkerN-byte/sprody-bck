@@ -143,6 +143,7 @@ describe('DELETE /torneos/:torneoId/partidos/:partidoId (e2e)', () => {
   const record = vi.fn();
   let roles: string[] = ['ADMIN'];
   let userId = U;
+  let mustChangePassword = false;
   const auth = { Authorization: 'Bearer x' };
   const url = (query = '') => `/torneos/${T}/partidos/${M}${query}`;
   const summary = {
@@ -157,6 +158,7 @@ describe('DELETE /torneos/:torneoId/partidos/:partidoId (e2e)', () => {
   beforeEach(async () => {
     roles = ['ADMIN'];
     userId = U;
+    mustChangePassword = false;
     findById.mockReset().mockResolvedValue(tournament('publico'));
     deleteMatch.mockReset().mockResolvedValue(summary);
     isSupervisorOf.mockReset().mockResolvedValue(false);
@@ -176,7 +178,7 @@ describe('DELETE /torneos/:torneoId/partidos/:partidoId (e2e)', () => {
       .useValue({ verifyAccess: () => ({ sub: userId, passwordUpdatedAt: null }) })
       .overrideProvider(UserRepository)
       .useValue({
-        findById: async (id: string) => ({ id, active: true, passwordUpdatedAt: null, mustChangePassword: false }),
+        findById: async (id: string) => ({ id, active: true, passwordUpdatedAt: null, mustChangePassword }),
       })
       .overrideProvider(RoleRepository)
       .useValue({ findNamesByUserId: async () => roles })
@@ -234,6 +236,38 @@ describe('DELETE /torneos/:torneoId/partidos/:partidoId (e2e)', () => {
     const res = await request(app.getHttpServer()).delete(url()).set(auth).expect(403);
     expect(res.body.message).toBe('No tenés permisos para gestionar este torneo');
     expect(deleteMatch).not.toHaveBeenCalled();
+  });
+
+  it('orden: guards antes que pipes (sin sesión y UUID inválido: 401); query repetida: 400', async () => {
+    await request(app.getHttpServer()).delete(`/torneos/x/partidos/${M}`).expect(401);
+    await request(app.getHttpServer())
+      .delete(url('?borrarPronosticos=true&borrarPronosticos=true'))
+      .set(auth)
+      .expect(400);
+    expect(deleteMatch).not.toHaveBeenCalled();
+  });
+
+  it('403 si debe cambiar la contraseña, antes de mirar el torneo', async () => {
+    mustChangePassword = true;
+    await request(app.getHttpServer()).delete(url()).set(auth).expect(403);
+    expect(findById).not.toHaveBeenCalled();
+    expect(deleteMatch).not.toHaveBeenCalled();
+  });
+
+  it('quien no gestiona un torneo finalizado recibe 403, no 409 torneo_finalizado', async () => {
+    findById.mockResolvedValue(tournament('privado', 'finalizado'));
+    roles = ['SUPERVISOR'];
+    userId = A;
+    const res = await request(app.getHttpServer()).delete(url()).set(auth).expect(403);
+    expect(res.body.motivo).toBeUndefined();
+    expect(deleteMatch).not.toHaveBeenCalled();
+  });
+
+  it('SADMIN de un torneo que no organiza: 204', async () => {
+    roles = ['SADMIN'];
+    userId = A;
+    await request(app.getHttpServer()).delete(url()).set(auth).expect(204);
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ actorId: A }));
   });
 
   it('supervisor de ese torneo: 204', async () => {
