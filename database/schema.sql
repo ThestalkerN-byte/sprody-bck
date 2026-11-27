@@ -174,15 +174,29 @@ CREATE UNIQUE INDEX deportes_nombre_uk ON deportes (lower(nombre));
 
 CREATE TABLE plantillas_puntuacion (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  deporte_id uuid NOT NULL,
+  organizador_id uuid,
   nombre varchar(120) NOT NULL,
   descripcion text,
   activa boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT plantillas_puntuacion_deporte_id_fk FOREIGN KEY (deporte_id) REFERENCES deportes (id) ON DELETE RESTRICT,
+  CONSTRAINT plantillas_puntuacion_organizador_id_fk FOREIGN KEY (organizador_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
   CONSTRAINT plantillas_puntuacion_nombre_ck CHECK (char_length(btrim(nombre)) > 0)
 );
 
-COMMENT ON TABLE plantillas_puntuacion IS 'Plantillas de puntuacion que define el administrador y sirven de base al crear un torneo.';
+COMMENT ON TABLE plantillas_puntuacion IS 'Plantillas de puntuacion de un deporte; sirven de base al crear un torneo. Del sistema (sin organizador) o personalizadas de un organizador.';
+COMMENT ON COLUMN plantillas_puntuacion.organizador_id IS 'NULL = plantilla del sistema (la ve y usa cualquier organizador). Con valor = personalizada: solo la ve y usa ese organizador (y SADMIN la ve).';
+
+-- El nombre es unico entre las del sistema de un deporte y, por separado, entre las de cada
+-- organizador y deporte: un organizador puede tener su "Clasica" sin chocar con la del sistema.
+CREATE UNIQUE INDEX plantillas_puntuacion_sistema_nombre_uk
+  ON plantillas_puntuacion (deporte_id, lower(nombre)) WHERE organizador_id IS NULL;
+CREATE UNIQUE INDEX plantillas_puntuacion_personal_nombre_uk
+  ON plantillas_puntuacion (organizador_id, deporte_id, lower(nombre)) WHERE organizador_id IS NOT NULL;
+CREATE INDEX plantillas_puntuacion_organizador_id_idx
+  ON plantillas_puntuacion (organizador_id) WHERE organizador_id IS NOT NULL;
 
 CREATE TABLE reglas_puntuacion (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -537,12 +551,22 @@ BEGIN
     END IF;
   END IF;
 
+  -- La plantilla tiene que estar activa, ser del deporte del torneo y ser del sistema o del
+  -- organizador del torneo. Solo se valida al elegirla o al cambiar el deporte: un torneo legado
+  -- con una plantilla de otro deporte se puede seguir editando.
   IF NEW.plantilla_id IS NOT NULL
-     AND (TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.plantilla_id IS DISTINCT FROM OLD.plantilla_id)) THEN
+     AND (TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND (
+           NEW.plantilla_id IS DISTINCT FROM OLD.plantilla_id
+           OR NEW.deporte_id IS DISTINCT FROM OLD.deporte_id))) THEN
     IF NOT EXISTS (
-      SELECT 1 FROM plantillas_puntuacion WHERE id = NEW.plantilla_id AND activa
+      SELECT 1
+      FROM plantillas_puntuacion
+      WHERE id = NEW.plantilla_id
+        AND activa
+        AND deporte_id = NEW.deporte_id
+        AND (organizador_id IS NULL OR organizador_id = NEW.organizador_id)
     ) THEN
-      RAISE EXCEPTION 'La plantilla de puntuacion no esta disponible';
+      RAISE EXCEPTION 'La plantilla de puntuacion no esta disponible para este torneo';
     END IF;
   END IF;
 

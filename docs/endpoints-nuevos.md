@@ -191,7 +191,71 @@ Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) n
 
 ---
 
-## 6. Cambios en endpoints existentes
+## 6. Catálogo de deportes y plantillas de puntuación
+
+> **Todavía no está en `production` ni en `stage`:** se despliega junto con el front adaptado (ver "Despliegue"). Cambio de openspec: `catalogo-deportes-plantillas`.
+
+Cada plantilla pertenece a **un deporte** y es **del sistema** (la ve y la usa cualquier organizador) o **personalizada** de un organizador (solo la ve y la usa ese organizador). Por defecto cada deporte trae dos plantillas del sistema: **Clásica** (3 puntos por resultado exacto, 1 por acertar ganador o empate) y **Exacta** (5 y 1). El ABM de plantillas personalizadas llega en un cambio siguiente (`plantillas-personalizadas`).
+
+### `GET /deportes`
+Pública (no requiere sesión). Deportes activos, ordenados por nombre, sin paginado.
+
+- **Respuesta:** `[{ id, nombre, tipoMarcador }]`, con `tipoMarcador` = `goles` | `puntos` | `sets`.
+- **Límite:** 60 pedidos por minuto por IP (429).
+- **Cache:** `Cache-Control: public, max-age=300`.
+
+### `GET /plantillas`
+Solo ADMIN y SADMIN (401 sin sesión, 403 para JUGADOR o SUPERVISOR). Plantillas activas de deportes activos, sin paginado.
+
+| Query | Tipo | Notas |
+|---|---|---|
+| `deporteId` | uuid | Opcional. Mal formado da 400; inexistente o inactivo da `[]`. Cualquier otro parámetro da 400. |
+
+- **Respuesta:** `[{ id, deporteId, nombre, descripcion, tipo, organizadorId, reglas: { resultadoExacto, aciertoGanador } }]`. `tipo` es `sistema` o `personalizada`; `organizadorId` es `null` en las del sistema. Una regla que la plantilla no tiene vale 0.
+- **Qué ve cada uno:**
+
+  | Rol | Ve |
+  |---|---|
+  | ADMIN | Las del sistema y **sus** personalizadas. **Nunca** las personalizadas de otro organizador. |
+  | SADMIN | Todas: las del sistema y las personalizadas de cualquier organizador. |
+
+- **Orden:** por deporte, primero las del sistema y después por nombre.
+- **Límite:** 60 pedidos por minuto por usuario (429).
+- **Cache:** `Cache-Control: private, no-cache` y `Vary: Origin, Authorization, Cookie` (el `@Header` reemplaza el `Vary: Origin` de CORS, por eso se repite): la lista depende de quién la pide, así que el navegador revalida siempre (ETag) y nunca reusa la respuesta de otra sesión.
+
+### Cambios en `POST /torneos` y `PATCH /torneos/:torneoId`
+`plantillaId` tiene que ser una plantilla **activa**, **del deporte del torneo** y **del sistema o del organizador del torneo**:
+
+| Caso | Respuesta |
+|---|---|
+| Inexistente, inactiva o **personalizada de otro organizador** | 400 en `plantillaId`: "La plantilla no existe o no está disponible". Es el mismo mensaje en los tres casos, para no confirmar que existe una plantilla ajena. |
+| De otro deporte | 400 en `plantillaId`: "La plantilla no corresponde al deporte del torneo". |
+| `deporteId` inválido | 400 en `deporteId` (no se informa además "de otro deporte"). |
+
+- **El organizador es el dueño del torneo:** en el `POST`, quien lo crea; en el `PATCH`, el organizador del torneo. Si un SADMIN edita un torneo ajeno, puede elegir una plantilla del dueño del torneo pero no una suya.
+- **`PATCH` acepta `plantillaId`** (nuevo):
+  - cambia la plantilla y **re-copia sus reglas** al torneo;
+  - solo mientras **no haya partidos jugados** (409);
+  - la misma plantilla que ya tiene no hace nada (tampoco da 409);
+  - `null` deja el torneo sin plantilla y sin reglas.
+- **`PATCH` que cambia el deporte** sin mandar `plantillaId`, con la plantilla actual de otro deporte: 400 en `plantillaId` ("La plantilla del torneo es de otro deporte: elegí una del nuevo deporte"). Hay que mandar una plantilla del deporte nuevo (o `null`).
+- **Torneos existentes:** no se re-validan. Uno cuya plantilla quedó de otro deporte se sigue editando normalmente mientras no se cambie el deporte ni la plantilla; sus reglas no cambian.
+- La base valida lo mismo con un trigger (`fn_validar_torneo`).
+- **`GET /torneos`** (cambio de la revisión de seguridad): si la plantilla del torneo es **personalizada**, `plantillaId` sale en `null` para todos salvo el organizador del torneo y un SADMIN. Así otro organizador (o un participante) no ve qué plantilla propia usa ese organizador. Las del sistema se siguen mostrando.
+
+### Regla para el front: selects siempre dinámicos
+Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
+- **Deporte:** `GET /deportes`.
+- **Plantilla:** `GET /plantillas?deporteId=<deporte elegido>`. Se vuelve a pedir cada vez que cambia el deporte.
+- Se muestra `nombre` y se envía `id`. Se puede agrupar por `tipo` ("Del sistema" / "Mis plantillas") y mostrar los puntos de `reglas`.
+- **Prohibido:** ids fijos, mapas nombre → id (por ejemplo `DEPORTES_MAP`), `plantillaId` fijo, nombres hardcodeados (ni "Fútbol" ni "Clásica") y suponer cuántas opciones hay. Los ids los genera la base y **son distintos en cada ambiente**.
+- La lista puede venir **vacía** (el torneo se crea sin `plantillaId`), con **una** opción o con **muchas**. El front tiene que funcionar en los tres casos.
+- **Valor por defecto** del select de plantilla: la primera del sistema que devuelve la API (el orden lo fija el back).
+- La opción "Por fase" se saca del front: no existe como plantilla.
+
+---
+
+## 7. Cambios en endpoints existentes
 - **`POST /torneos` y `PATCH /torneos/:torneoId`:**
   - nuevo campo `descripcion`, opcional, de hasta 500 caracteres; si viene vacío se guarda como `null`;
   - `nombre` y `descripcion` rechazan caracteres de control;
@@ -209,7 +273,7 @@ Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) n
 - **Toda la API:** límite global de 120 pedidos por minuto. Cuenta **por usuario** cuando hay sesión y por IP cuando no (login, registro y listados públicos). Varios usuarios detrás de la misma IP tienen cupos separados, y cambiar de IP no reinicia el cupo de un usuario.
 - **Sin sesión en una ruta protegida:** responde 401 antes de contar el límite.
 
-## 7. Despliegue
+## 8. Despliegue
 1. Instalar las dependencias. Se agregó `@nestjs/throttler`.
 2. Correr las migraciones **en este orden y con la API detenida**:
    1. `database/migrations/2026-11-20-listar-torneos.sql`
@@ -217,9 +281,16 @@ Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) n
    3. `database/migrations/2026-11-25-participantes.sql`
    4. `database/migrations/2026-11-26-solicitudes-paginado.sql`
    5. `database/migrations/2026-11-27-buscador-usuarios.sql`
+   6. `database/migrations/2026-11-28-catalogo-deportes-plantillas.sql` (catálogo, sección 6). Correrla **antes del deploy** del back. Qué hace:
+      - Agrega a `plantillas_puntuacion` el deporte (`deporte_id`, obligatorio) y el dueño (`organizador_id`; vacío = del sistema). **Todas las plantillas existentes quedan del sistema.**
+      - A cada plantilla existente le asigna el deporte de los torneos que la usan; si la usan torneos de varios deportes, el que tiene más torneos.
+      - **Aborta sin aplicar nada** si una plantilla existente no la usa ningún torneo, o si dos quedarían con el mismo nombre en un deporte. El mensaje dice cuáles: asignarles el deporte (o renombrarlas) a mano y volver a correrla.
+      - Avisa con un `NOTICE` cuántos torneos tienen una plantilla de otro deporte. No los toca.
+      - Carga por nombre Fútbol, Pádel, Básquet y Tenis, cada uno con Clásica (3/1) y Exacta (5/1). Los ids los genera la base. Volver a correrla no duplica, no reactiva lo dado de baja y no pisa puntos ni descripciones. Un deporte cargado con otro nombre (por ejemplo "Futbol" sin tilde) no se reconoce: queda junto a "Fútbol".
+   - **El front queda roto hasta adaptarse:** los UUID hardcodeados no existen en una base nueva o recién sembrada, así que `POST /torneos` responde 400. Desplegar back y front juntos.
 3. Variables de entorno nuevas:
    - `DB_STATEMENT_TIMEOUT_MS`: tiempo máximo por consulta. Default 5000.
    - `TRUST_PROXY`: cantidad de saltos o IPs del proxy. Si no hay proxy, dejarla vacía. **No acepta `true`.**
 
-## 8. Pendientes de las peticiones
+## 9. Pendientes de las peticiones
 Ninguno: las 6 peticiones están implementadas.

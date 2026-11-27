@@ -8,6 +8,7 @@ const card: TournamentCard = {
   organizerId: 'b' as never,
   sportId: 'c' as never,
   templateId: null,
+  templateIsCustom: false,
   name: 'Copa',
   description: 'desc',
   roundCount: 3,

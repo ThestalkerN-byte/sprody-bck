@@ -223,6 +223,50 @@ export default {
         };
       },
     },
+    // Cache-Control en una ruta cuya respuesta depende de la sesión (no @Public): `public` o un
+    // `max-age` sin `no-cache` dejan que el navegador (o un proxy) reuse la respuesta de otra
+    // sesión sin preguntarle al back; sin `Vary: Authorization, Cookie` se mezclan sesiones.
+    'session-cache-control': {
+      create(ctx) {
+        const header = (d) => {
+          const e = d.expression;
+          if (e.type !== 'CallExpression' || e.callee.name !== 'Header') return null;
+          const [name, value] = e.arguments.map((a) => (a ? textOf(a) : null));
+          return name ? { name: name.toLowerCase(), value: value ?? '', node: d } : null;
+        };
+        return {
+          ClassDeclaration(cls) {
+            const cd = (cls.decorators ?? []).map(decoName);
+            if (!cd.includes('Controller') || cd.includes('Public')) return;
+            for (const m of cls.body.body) {
+              if (m.type !== 'MethodDefinition') continue;
+              const decorators = m.decorators ?? [];
+              const md = decorators.map(decoName);
+              if (!md.some((n) => HTTP.has(n)) || md.includes('Public')) continue;
+              const headers = decorators.map(header).filter(Boolean);
+              const cache = headers.find((h) => h.name === 'cache-control');
+              if (!cache) continue;
+              const v = cache.value.toLowerCase();
+              if (/\bno-store\b/.test(v)) continue;
+              if (/\bpublic\b/.test(v) || /\bs-maxage\b/.test(v) || !/\bprivate\b/.test(v) || !/\bno-cache\b/.test(v)) {
+                ctx.report({
+                  node: cache.node,
+                  message:
+                    "Ruta con sesión cacheable sin revalidar: usá 'private, no-cache' (+ Vary) o 'no-store'; public/max-age reusan la respuesta de otra sesión.",
+                });
+              }
+              const vary = headers.find((h) => h.name === 'vary');
+              if (!vary || !/\bauthorization\b/i.test(vary.value) || !/\bcookie\b/i.test(vary.value)) {
+                ctx.report({
+                  node: cache.node,
+                  message: "Ruta con sesión cacheable sin @Header('Vary', 'Origin, Authorization, Cookie').",
+                });
+              }
+            }
+          },
+        };
+      },
+    },
     // LIKE/ILIKE con un parámetro y sin ESCAPE: los patrones de sql-like.ts escapan % _ \ con
     // barra invertida; sin ESCAPE '\' esos escapes dejan de valer y vuelven a ser comodines.
     'like-requires-escape': {

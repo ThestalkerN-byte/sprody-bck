@@ -27,6 +27,11 @@ export interface TournamentCard {
   organizerId: UUID;
   sportId: UUID;
   templateId: UUID | null;
+  /**
+   * La plantilla es personalizada (de un organizador). Su id solo lo ve el organizador del torneo
+   * o un SADMIN: a cualquier otro le diría qué plantilla propia usa ese organizador (d25).
+   */
+  templateIsCustom: boolean;
   name: string;
   description: string | null;
   roundCount: number;

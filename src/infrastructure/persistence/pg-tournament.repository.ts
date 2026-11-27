@@ -17,6 +17,7 @@ import {
   TournamentLockedError,
   TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
+import { TEMPLATE_LOCKED_MESSAGE } from '../../application/tournaments/template-check.js';
 import { recalcPlaces } from './standings-writer.js';
 import { lockTournament } from './tournament-lock.js';
 import { ConnectionManager } from '../database/connectionManager.js';
@@ -36,12 +37,16 @@ import {
  * `count(*) OVER()`. Parámetros: $1 deporte, $2 visibilidad, $3 patrón ILIKE ya escapado,
  * $4 usuario miembro (filtra), $5 usuario que mira (solo calcula `es_miembro`),
  * $6 LIMIT, $7 OFFSET. Un parámetro null no filtra. Nunca selecciona token_invitacion.
+ * `plantilla_personalizada` dice si la plantilla es de un organizador: ListTournaments oculta
+ * ese id a quien no es el dueño ni SADMIN (d25).
  */
 const SEARCH_SQL = `
   SELECT t.id, t.organizador_id, t.deporte_id, t.plantilla_id, t.nombre, t.descripcion,
          t.cantidad_rondas, t.formato, t.visibilidad, t.ciudad, t.complejo,
          t.fecha_limite_pronosticos, t.criterio_desempate, t.puestos_con_premio, t.estado,
          d.nombre AS deporte_nombre,
+         EXISTS (SELECT 1 FROM plantillas_puntuacion pp
+                 WHERE pp.id = t.plantilla_id AND pp.organizador_id IS NOT NULL) AS plantilla_personalizada,
          (SELECT count(*) FROM torneo_participantes p WHERE p.torneo_id = t.id) AS cantidad_participantes,
          ($5::uuid IS NOT NULL AND (
             t.organizador_id = $5
@@ -94,6 +99,7 @@ interface CardRow {
   puestos_con_premio: number;
   estado: TournamentCard['status'];
   deporte_nombre: string;
+  plantilla_personalizada: boolean;
   cantidad_participantes: number | string;
   es_miembro: boolean;
   total: number | string;
@@ -105,6 +111,7 @@ function toCard(row: CardRow): TournamentCard {
     organizerId: row.organizador_id,
     sportId: row.deporte_id,
     templateId: row.plantilla_id,
+    templateIsCustom: row.plantilla_personalizada === true,
     name: row.nombre,
     description: row.descripcion,
     roundCount: Number(row.cantidad_rondas),
@@ -194,12 +201,18 @@ export class PgTournamentRepository extends TournamentRepository {
   async update(
     t: Tournament,
     rounds: { from: number; to: number } | null,
+    options: { templateChanged?: boolean } = {},
   ): Promise<void> {
     await this.db.withTransaction(async (client) => {
-      const current = await client.query<{ puestos_con_premio: number; estado: string }>(
-        'SELECT puestos_con_premio, estado FROM torneos WHERE id = $1 FOR UPDATE',
-        [t.id],
-      );
+      // FOR UPDATE choca con el FOR NO KEY UPDATE de lockTournament: la carga de resultados en
+      // paralelo espera (o hace esperar) a esta edición.
+      const current = await client.query<{
+        puestos_con_premio: number;
+        estado: string;
+        plantilla_id: UUID | null;
+      }>('SELECT puestos_con_premio, estado, plantilla_id FROM torneos WHERE id = $1 FOR UPDATE', [
+        t.id,
+      ]);
       // Un torneo finalizado es definitivo; se revalida bajo el lock.
       if (current.rows[0]?.estado === 'finalizado') throw new TournamentFinishedError();
       const prizeChanged =
@@ -215,6 +228,21 @@ export class PgTournamentRepository extends TournamentRepository {
         if (played.rows.length > 0) {
           throw new TournamentLockedError(PRIZE_LOCKED_MESSAGE);
         }
+      }
+      // `t` se armó con una lectura previa al lock: un PATCH en paralelo pudo cambiar la plantilla.
+      // Si este PATCH no la cambia, se conserva la que está en la base (si no, se volvería a la
+      // vieja con las reglas copiadas de la nueva). Si la cambia a la que ya tiene, no se re-copia.
+      const storedTemplateId = current.rows[0]?.plantilla_id ?? null;
+      const templateId = options.templateChanged ? t.templateId : storedTemplateId;
+      const templateChanged = options.templateChanged === true && templateId !== storedTemplateId;
+      if (templateChanged) {
+        // D18: revalida bajo el lock; un resultado cargado en paralelo ya puntuó con las reglas viejas.
+        const played = await client.query(
+          `SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+           WHERE r.torneo_id = $1 AND p.estado = 'jugado' LIMIT 1`,
+          [t.id],
+        );
+        if (played.rows.length > 0) throw new TournamentLockedError(TEMPLATE_LOCKED_MESSAGE);
       }
       if (rounds) {
         const matches = await client.query(
@@ -238,7 +266,8 @@ export class PgTournamentRepository extends TournamentRepository {
         `UPDATE torneos
          SET deporte_id = $2, nombre = $3, cantidad_rondas = $4, formato = $5, visibilidad = $6,
              ciudad = $7, complejo = $8, fecha_limite_pronosticos = $9, criterio_desempate = $10,
-             puestos_con_premio = $11, token_invitacion = $12, descripcion = $13, updated_at = now()
+             puestos_con_premio = $11, token_invitacion = $12, descripcion = $13, plantilla_id = $14,
+             updated_at = now()
          WHERE id = $1`,
         [
           t.id,
@@ -254,8 +283,20 @@ export class PgTournamentRepository extends TournamentRepository {
           t.prizePlaces,
           t.invitationToken,
           t.description,
+          templateId,
         ],
       );
+      if (templateChanged) {
+        // Las reglas del torneo son una copia: se reemplazan por las de la plantilla nueva.
+        await client.query('DELETE FROM torneo_reglas_puntuacion WHERE torneo_id = $1', [t.id]);
+        if (templateId) {
+          await client.query(
+            `INSERT INTO torneo_reglas_puntuacion (torneo_id, codigo, puntos)
+             SELECT $1, codigo, puntos FROM reglas_puntuacion WHERE plantilla_id = $2`,
+            [t.id, templateId],
+          );
+        }
+      }
       if (rounds && rounds.to > rounds.from) {
         await client.query(
           `INSERT INTO rondas (torneo_id, numero) SELECT $1, generate_series($2::int + 1, $3::int)`,

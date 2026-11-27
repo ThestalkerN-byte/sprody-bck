@@ -31,6 +31,14 @@ import {
 } from './errors.js';
 import { ValidationFailedError } from '../auth/errors.js';
 import { TournamentCatalog } from '../../domain/tournament-join-request/tournament.catalog.js';
+import { type TemplateUsabilityFacts } from '../../domain/scoring-template/template-usability.js';
+import {
+  CURRENT_TEMPLATE_UNAVAILABLE_MESSAGE,
+  CURRENT_TEMPLATE_WRONG_SPORT_MESSAGE,
+  TEMPLATE_LOCKED_MESSAGE,
+  TEMPLATE_UNAVAILABLE_MESSAGE,
+  TEMPLATE_WRONG_SPORT_MESSAGE,
+} from './template-check.js';
 import { CreateTournament } from './create-tournament.js';
 import { UpdateTournament } from './update-tournament.js';
 import { GenerateInvitationLink } from './generate-invitation-link.js';
@@ -91,9 +99,15 @@ class MemTournaments extends TournamentRepository {
   async create(t: Tournament) {
     this.items.set(t.id, t);
   }
-  async update(t: Tournament, rounds: { from: number; to: number } | null) {
+  updateOptions: Array<{ templateChanged?: boolean } | undefined> = [];
+  async update(
+    t: Tournament,
+    rounds: { from: number; to: number } | null,
+    options?: { templateChanged?: boolean },
+  ) {
     this.items.set(t.id, t);
     this.roundChanges.push(rounds);
+    this.updateOptions.push(options);
   }
   async usage() {
     return this.usageValue;
@@ -106,12 +120,18 @@ class MemTournaments extends TournamentRepository {
 
 class FakeCatalog extends TournamentCatalog {
   sports = new Set<UUID>();
-  templates = new Set<UUID>();
+  templates = new Map<UUID, TemplateUsabilityFacts>();
   async isSportAvailable(i: UUID) {
     return this.sports.has(i);
   }
-  async isTemplateAvailable(i: UUID) {
-    return this.templates.has(i);
+  async findTemplate(i: UUID) {
+    return this.templates.get(i) ?? null;
+  }
+  /** Agrega una plantilla y devuelve su id. */
+  template(sportId: UUID, ownerId: UUID | null = null, active = true): UUID {
+    const i = id();
+    this.templates.set(i, { sportId, ownerId, active });
+    return i;
   }
 }
 
@@ -481,13 +501,13 @@ describe('Casos de uso de torneos', () => {
     let catalog: FakeCatalog;
     let create: CreateTournament;
     const sportId = id();
-    const templateId = id();
+    let templateId: UUID;
     const admin = { userId: id(), roles: ['ADMIN'] };
     const base = { name: ' Copa ', sportId, roundCount: 3, format: 'liga', visibility: 'publico' } as const;
     beforeEach(() => {
       catalog = new FakeCatalog();
       catalog.sports.add(sportId);
-      catalog.templates.add(templateId);
+      templateId = catalog.template(sportId);
       create = new CreateTournament(tournaments, catalog, new FixedClock());
     });
 
@@ -527,6 +547,50 @@ describe('Casos de uso de torneos', () => {
       expect(a.errors).toEqual([{ field: 'deporteId', message: expect.any(String) }]);
       const b = await create.execute(admin, { ...base, templateId: id() }).catch((e) => e);
       expect(b.errors).toEqual([{ field: 'plantillaId', message: expect.any(String) }]);
+    });
+
+    it('d25: plantilla de otro organizador es 400 con el mismo mensaje que una inexistente', async () => {
+      const ajena = catalog.template(sportId, id());
+      const a = await create.execute(admin, { ...base, templateId: ajena }).catch((e) => e);
+      const b = await create.execute(admin, { ...base, templateId: id() }).catch((e) => e);
+      expect(a).toBeInstanceOf(ValidationFailedError);
+      expect(a.errors).toEqual([{ field: 'plantillaId', message: TEMPLATE_UNAVAILABLE_MESSAGE }]);
+      expect(a.errors).toEqual(b.errors);
+      // Ajena y de otro deporte: tampoco revela el deporte.
+      const ajenaOtroDeporte = catalog.template(id(), id());
+      const c = await create.execute(admin, { ...base, templateId: ajenaOtroDeporte }).catch((e) => e);
+      expect(c.errors).toEqual(b.errors);
+      expect(tournaments.items.size).toBe(0);
+    });
+
+    it('plantilla inactiva es 400 con el mismo mensaje', async () => {
+      const inactiva = catalog.template(sportId, null, false);
+      const err = await create.execute(admin, { ...base, templateId: inactiva }).catch((e) => e);
+      expect(err.errors).toEqual([{ field: 'plantillaId', message: TEMPLATE_UNAVAILABLE_MESSAGE }]);
+    });
+
+    it('plantilla propia del deporte: se crea con ella', async () => {
+      const propia = catalog.template(sportId, admin.userId);
+      await expect(create.execute(admin, { ...base, templateId: propia })).resolves.toMatchObject({
+        templateId: propia,
+      });
+    });
+
+    it('plantilla de otro deporte es 400; con deporte inválido solo se informa el deporte', async () => {
+      const tenis = catalog.template(id());
+      const a = await create.execute(admin, { ...base, templateId: tenis }).catch((e) => e);
+      expect(a.errors).toEqual([{ field: 'plantillaId', message: TEMPLATE_WRONG_SPORT_MESSAGE }]);
+      const b = await create.execute(admin, { ...base, sportId: id(), templateId: tenis }).catch((e) => e);
+      expect(b.errors.map((e: { field: string }) => e.field)).toEqual(['deporteId']);
+    });
+
+    it('SADMIN que crea: puede usar la suya, no la de un ADMIN', async () => {
+      const sadmin = { userId: id(), roles: ['SADMIN'] };
+      const suya = catalog.template(sportId, sadmin.userId);
+      await expect(create.execute(sadmin, { ...base, templateId: suya })).resolves.toBeDefined();
+      const deAdmin = catalog.template(sportId, admin.userId);
+      const err = await create.execute(sadmin, { ...base, templateId: deAdmin }).catch((e) => e);
+      expect(err.errors).toEqual([{ field: 'plantillaId', message: TEMPLATE_UNAVAILABLE_MESSAGE }]);
     });
 
     it('nombre vacío y fecha límite pasada son 400', async () => {
@@ -647,6 +711,120 @@ describe('Casos de uso de torneos', () => {
     it('valida campos igual que el alta', async () => {
       const err = await update.execute(org(), t.id, { roundCount: 0 }).catch((e) => e);
       expect(err.errors[0].field).toBe('cantidadRondas');
+    });
+
+    describe('plantillaId (D18)', () => {
+      const errorsOf = (p: Promise<unknown>) =>
+        p.then(
+          () => {
+            throw new Error('se esperaba un error');
+          },
+          (e: { errors?: unknown }) => e.errors,
+        );
+
+      it('cambia a una del sistema o propia del deporte y pide re-copiar reglas', async () => {
+        const sistema = catalog.template(t.sportId);
+        await expect(update.execute(org(), t.id, { templateId: sistema })).resolves.toMatchObject({
+          templateId: sistema,
+        });
+        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: true });
+        const propia = catalog.template(t.sportId, organizer);
+        await expect(update.execute(org(), t.id, { templateId: propia })).resolves.toMatchObject({
+          templateId: propia,
+        });
+      });
+
+      it('d25: ajena es 400 con el mismo mensaje que inexistente', async () => {
+        const ajena = catalog.template(t.sportId, id());
+        const a = await errorsOf(update.execute(org(), t.id, { templateId: ajena }));
+        const b = await errorsOf(update.execute(org(), t.id, { templateId: id() }));
+        expect(a).toEqual([{ field: 'plantillaId', message: TEMPLATE_UNAVAILABLE_MESSAGE }]);
+        expect(a).toEqual(b);
+      });
+
+      it('de otro deporte es 400', async () => {
+        const tenis = catalog.template(id());
+        await expect(errorsOf(update.execute(org(), t.id, { templateId: tenis }))).resolves.toEqual([
+          { field: 'plantillaId', message: TEMPLATE_WRONG_SPORT_MESSAGE },
+        ]);
+      });
+
+      it('d26: un SADMIN en un torneo ajeno usa la del dueño, no la suya', async () => {
+        const sadmin = { userId: id(), roles: ['SADMIN'] };
+        const delDueno = catalog.template(t.sportId, organizer);
+        await expect(update.execute(sadmin, t.id, { templateId: delDueno })).resolves.toMatchObject({
+          templateId: delDueno,
+        });
+        const delSadmin = catalog.template(t.sportId, sadmin.userId);
+        await expect(errorsOf(update.execute(sadmin, t.id, { templateId: delSadmin }))).resolves.toEqual([
+          { field: 'plantillaId', message: TEMPLATE_UNAVAILABLE_MESSAGE },
+        ]);
+      });
+
+      it('con partidos jugados es 409; la misma plantilla es un no-op aunque haya jugados', async () => {
+        const actual = catalog.template(t.sportId);
+        const conPlantilla = t.with({ templateId: actual });
+        add(conPlantilla);
+        tournaments.usageValue = { participants: true, teams: true, matches: true, playedMatches: true };
+        const otra = catalog.template(t.sportId);
+        const err = await update.execute(org(), t.id, { templateId: otra }).catch((e) => e);
+        expect(err).toBeInstanceOf(TournamentLockedError);
+        expect(err.message).toBe(TEMPLATE_LOCKED_MESSAGE);
+        await expect(
+          update.execute(org(), t.id, { templateId: actual, name: 'Otro' }),
+        ).resolves.toMatchObject({ templateId: actual, name: 'Otro' });
+        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: false });
+      });
+
+      it('null deja el torneo sin plantilla', async () => {
+        add(t.with({ templateId: catalog.template(t.sportId) }));
+        await expect(update.execute(org(), t.id, { templateId: null })).resolves.toMatchObject({
+          templateId: null,
+        });
+        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: true });
+      });
+
+      it('cambiar el deporte sin plantillaId con la actual de otro deporte es 400', async () => {
+        add(t.with({ templateId: catalog.template(t.sportId) }));
+        const tenis = id();
+        catalog.sports.add(tenis);
+        await expect(errorsOf(update.execute(org(), t.id, { sportId: tenis }))).resolves.toEqual([
+          { field: 'plantillaId', message: CURRENT_TEMPLATE_WRONG_SPORT_MESSAGE },
+        ]);
+        // Con una plantilla del deporte nuevo, o sin plantilla, pasa.
+        const deTenis = catalog.template(tenis);
+        await expect(
+          update.execute(org(), t.id, { sportId: tenis, templateId: deTenis }),
+        ).resolves.toMatchObject({ sportId: tenis, templateId: deTenis });
+      });
+
+      it('cambiar el deporte con la plantilla actual dada de baja es 400 en plantillaId', async () => {
+        const tenis = id();
+        catalog.sports.add(tenis);
+        add(t.with({ templateId: catalog.template(tenis, null, false) }));
+        await expect(errorsOf(update.execute(org(), t.id, { sportId: tenis }))).resolves.toEqual([
+          { field: 'plantillaId', message: CURRENT_TEMPLATE_UNAVAILABLE_MESSAGE },
+        ]);
+        await expect(update.execute(org(), t.id, { sportId: tenis, templateId: null })).resolves.toMatchObject({
+          sportId: tenis,
+          templateId: null,
+        });
+      });
+
+      it('cambiar el deporte a uno inválido con plantilla: solo se informa el deporte', async () => {
+        const tenisTemplate = catalog.template(id());
+        await expect(
+          errorsOf(update.execute(org(), t.id, { sportId: id(), templateId: tenisTemplate })),
+        ).resolves.toEqual([{ field: 'deporteId', message: expect.any(String) }]);
+      });
+
+      it('torneo legado con plantilla de otro deporte: editar solo el nombre pasa', async () => {
+        add(t.with({ templateId: catalog.template(id()) }));
+        await expect(update.execute(org(), t.id, { name: 'Legado' })).resolves.toMatchObject({
+          name: 'Legado',
+        });
+        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: false });
+      });
     });
   });
 
@@ -857,6 +1035,7 @@ describe('ListTournaments', () => {
       organizerId: id(),
       sportId: id(),
       templateId: null,
+      templateIsCustom: false,
       name: 'Copa',
       description: 'Grupo de la oficina',
       roundCount: 3,
@@ -897,6 +1076,30 @@ describe('ListTournaments', () => {
       repo.searchResult = [card({ visibility: 'publico' }), card({ viewerIsMember: true })];
       const page = await listTournaments.execute(jugador, base);
       expect(page.items.map((i) => i.kind)).toEqual(['full', 'full']);
+    });
+
+    it('d25: el id de una plantilla personalizada solo lo ven su dueño y un SADMIN', async () => {
+      const beto = id();
+      const custom = id();
+      const system = id();
+      repo.searchResult = [
+        card({ organizerId: beto, visibility: 'publico', templateId: custom, templateIsCustom: true }),
+        card({ organizerId: beto, viewerIsMember: true, templateId: custom, templateIsCustom: true }),
+        card({ organizerId: beto, visibility: 'publico', templateId: system, templateIsCustom: false }),
+      ];
+      const templatesFor = async (actor: { userId: UUID; roles: string[] } | null, all = false) =>
+        (await listTournaments.execute(actor, { ...base, all })).items.map(
+          (i) => (i.card as TournamentCard).templateId,
+        );
+      const ana = { userId: id(), roles: ['ADMIN'] };
+      // Ana (otro ADMIN), un anónimo y un miembro del privado no ven cuál es; la del sistema sí.
+      expect(await templatesFor(ana)).toEqual([null, null, system]);
+      expect(await templatesFor(null)).toEqual([null, null, system]);
+      expect(await templatesFor(jugador)).toEqual([null, null, system]);
+      // Beto (el dueño) y un SADMIN, en Explorar o con todos=true, sí.
+      expect(await templatesFor({ userId: beto, roles: ['ADMIN'] })).toEqual([custom, custom, system]);
+      expect(await templatesFor(sadmin)).toEqual([custom, custom, system]);
+      expect(await templatesFor(sadmin, true)).toEqual([custom, custom, system]);
     });
 
     it('todos=true (SADMIN) devuelve completo el privado que Explorar reduce', async () => {

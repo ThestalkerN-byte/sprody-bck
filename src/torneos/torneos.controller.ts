@@ -112,6 +112,9 @@ export class TorneosController {
     description:
       'Crea un torneo cuyo organizador es el usuario autenticado. Solo ADMIN o SADMIN. ' +
       'El deporte (y la plantilla, si se envía) deben existir y estar disponibles; la fecha límite de pronósticos debe ser futura. ' +
+      'La plantilla tiene que ser del sistema o propia del organizador y del deporte del torneo: inexistente, inactiva o de otro organizador ' +
+      'responden 400 en `plantillaId` con el mismo mensaje ("La plantilla no existe o no está disponible"); de otro deporte, 400 ' +
+      '"La plantilla no corresponde al deporte del torneo". Los ids salen de GET /deportes y GET /plantillas?deporteId=. ' +
       'Por defecto el criterio de desempate es `puntos_aciertos_fecha` y los puestos con premio son 0. ' +
       'La respuesta no incluye el token de invitación: para un torneo privado se genera aparte.',
   })
@@ -155,6 +158,7 @@ export class TorneosController {
       '`soloMisTorneos=true` requiere sesión (401) y devuelve los torneos donde el usuario es organizador, supervisor o participante. ' +
       '`todos=true` requiere sesión y rol SADMIN (401/403). `soloMisTorneos` y `todos` juntos responden 400. ' +
       'Un privado del que el usuario no es miembro se devuelve reducido (id, nombre, deporte, visibilidad, participantes); con `todos=true` se devuelve completo. ' +
+      'Si la plantilla del torneo es personalizada, `plantillaId` sale en null salvo para el organizador del torneo o un SADMIN (no se revela qué plantilla propia usa otro organizador). ' +
       'Una `busqueda` vacía se ignora (mínimo 3 caracteres). Un token inválido o vencido, o un usuario que debe cambiar su contraseña, se trata como pedido anónimo. ' +
       `Máximo ${LISTADO_POR_MINUTO} pedidos por minuto por IP (429).`,
   })
@@ -244,6 +248,9 @@ export class TorneosController {
       'Edición parcial: solo se modifican los campos enviados (al menos uno; `ciudad`, `complejo` y `fechaLimitePronosticos` aceptan null para vaciarlos). ' +
       'Solo el organizador de ese torneo, o SADMIN (si no, 403). ' +
       'Responde 409 si se cambia el deporte o el formato con participantes, equipos o partidos ya cargados, o la cantidad de rondas con partidos. ' +
+      '`plantillaId` cambia la plantilla y re-copia sus reglas, solo sin partidos jugados (409); la misma plantilla es un no-op y null deja el torneo sin plantilla. ' +
+      'Vale la plantilla del dueño del torneo aunque edite un SADMIN; las reglas de validación son las del alta (400 en `plantillaId`). ' +
+      'Si se cambia el deporte sin `plantillaId` y la plantilla actual es de otro deporte, responde 400 en `plantillaId`. ' +
       'Al cambiar la visibilidad se invalida el link de invitación vigente.',
   })
   @ApiParam({
@@ -268,6 +275,7 @@ export class TorneosController {
       {
         name: dto.nombre,
         sportId: dto.deporteId as typeof auth.user.id | undefined,
+        templateId: dto.plantillaId as typeof auth.user.id | null | undefined,
         roundCount: dto.cantidadRondas,
         format: dto.formato,
         visibility: dto.visibilidad,

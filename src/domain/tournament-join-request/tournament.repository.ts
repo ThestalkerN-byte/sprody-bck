@@ -25,10 +25,15 @@ export abstract class TournamentRepository {
    * (de `from` a `to`); agregar o borrar rondas va en la misma transacción.
    * Si cambian los puestos con premio, revalida que no haya partidos jugados y recalcula
    * `posiciones.recibe_premio` en la misma transacción.
+   * Con `templateChanged`, revalida bajo el lock que no haya partidos jugados (409) y reemplaza
+   * las reglas copiadas del torneo por las de la plantilla nueva (ninguna si quedó sin plantilla).
+   * Sin `templateChanged`, la plantilla no se escribe: queda la que tiene la base bajo el lock
+   * (`tournament` puede venir de una lectura anterior a un cambio de plantilla en paralelo).
    */
   abstract update(
     tournament: Tournament,
     rounds: { from: number; to: number } | null,
+    options?: { templateChanged?: boolean },
   ): Promise<void>;
   abstract usage(tournamentId: UUID): Promise<TournamentUsage>;
   /**

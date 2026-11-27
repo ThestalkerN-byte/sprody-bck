@@ -28,7 +28,10 @@ export class TournamentResponseDto {
   })
   deporteId!: string;
 
-  /** Plantilla de puntuación copiada al crear el torneo, o null si no se usó. */
+  /**
+   * Plantilla de puntuación del torneo, o null si no tiene. En la grilla (GET /torneos) también es
+   * null si la plantilla es personalizada y quien mira no es el organizador ni un SADMIN.
+   */
   @ApiProperty({ format: 'uuid', nullable: true, type: String, example: null })
   plantillaId!: string | null;
 

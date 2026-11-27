@@ -45,6 +45,20 @@ export class UpdateTournamentDto {
   @IsUUID(undefined, { message: 'No es válido' })
   deporteId?: string;
 
+  /**
+   * Plantilla de puntuación: del sistema o del organizador del torneo, activa y del deporte del
+   * torneo (el nuevo, si también se cambia). Re-copia sus reglas; solo sin partidos jugados (409).
+   * Enviar null para dejar el torneo sin plantilla (y sin reglas).
+   */
+  @ApiPropertyOptional({
+    format: 'uuid',
+    example: '8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5968',
+    nullable: true,
+  })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, { message: 'No es válido' })
+  plantillaId?: string | null;
+
   /** Formato de competencia. */
   @ApiPropertyOptional({ enum: FORMATOS, example: 'liga' })
   @ValidateIf((_, value) => value !== undefined)

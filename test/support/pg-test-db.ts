@@ -57,6 +57,21 @@ export class PgTestDb {
     return id;
   }
 
+  /** Deporte propio del test (nombre único); se borra en `cleanup()` junto con sus plantillas. */
+  async sport(nombre = `Deporte ${randomUUID()}`, activo = true): Promise<UUID> {
+    const { rows } = await this.pool.query<{ id: UUID }>(
+      `INSERT INTO deportes (nombre, tipo_marcador, activo) VALUES ($1, 'goles', $2) RETURNING id`,
+      [nombre, activo],
+    );
+    this.sports.push(rows[0].id);
+    return rows[0].id;
+  }
+
+  /** Registra un torneo creado por otro camino (p. ej. un caso de uso) para borrarlo en `cleanup()`. */
+  trackTournament(id: UUID): void {
+    this.tournaments.push(id);
+  }
+
   /** Torneo con `rounds` rondas y reglas exacto/ganador. */
   async tournament(
     organizer: UUID,
@@ -124,6 +139,12 @@ export class PgTestDb {
       `DELETE FROM equipos e WHERE e.id = ANY($1::uuid[])
        AND NOT EXISTS (SELECT 1 FROM torneo_equipos te WHERE te.equipo_id = e.id)`,
       [this.teams],
+    );
+    // plantillas_puntuacion -> deportes y -> usuarios son RESTRICT: primero las plantillas.
+    await this.pool.query(
+      `DELETE FROM plantillas_puntuacion
+       WHERE deporte_id = ANY($1::uuid[]) OR organizador_id = ANY($2::uuid[])`,
+      [this.sports, this.users],
     );
     await this.pool.query('DELETE FROM usuarios WHERE id = ANY($1::uuid[])', [this.users]);
     await this.pool.query('DELETE FROM deportes WHERE id = ANY($1::uuid[])', [this.sports]);

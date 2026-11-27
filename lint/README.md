@@ -84,6 +84,19 @@ como callback (`items.map(toAdminX)`) dentro de un handler sin `@Roles`.
 
 **Limitación:** solo ve el patrón como parámetro (`$n`). Un `LIKE 'texto'` fijo no lo marca, porque no lleva datos del usuario.
 
+## `sprody/session-cache-control`
+**Qué marca:** en un controller, un handler que **no** es `@Public()` (ni en el método ni en la clase) con `@Header('Cache-Control', ...)` que:
+- no es `no-store` y además lleva `public` o `s-maxage`, o le falta `private` o `no-cache` (por ejemplo `private, max-age=60`);
+- o no viene con `@Header('Vary', ...)` que incluya `Authorization` y `Cookie`.
+
+Las rutas `@OptionalAuth()` cuentan como con sesión: su respuesta también cambia según quién mira.
+
+**Qué previene:** que la respuesta de una sesión se le muestre a otra. Salió de `GET /plantillas`, que respondía `private, max-age=60`: el navegador la reusaba 60 segundos sin preguntarle al back, así que si en el mismo navegador Ana cerraba sesión y entraba Beto, Beto veía las plantillas personalizadas de Ana. Con `public` pasa lo mismo, pero en cualquier proxy o CDN del camino. `private, no-cache` hace que el navegador revalide siempre (con el ETag que pone Express, el back arma la lista de quien pide y solo responde 304 si es idéntica) y `Vary` separa por sesión.
+
+**Cómo cumplirla:** `@Header('Cache-Control', 'private, no-cache')` + `@Header('Vary', 'Origin, Authorization, Cookie')`, o `@Header('Cache-Control', 'no-store')`. El `Vary` repite `Origin` porque el `@Header` reemplaza el `Vary: Origin` que pone CORS. Una ruta `@Public()` con datos iguales para todos (como `GET /deportes`) puede ser `public, max-age=...`.
+
+**Limitación:** solo ve `@Header` con texto literal. No ve headers puestos a mano con `res.setHeader` ni en un interceptor.
+
 ## Reglas de oxlint activadas
 
 | Regla | Qué previene |

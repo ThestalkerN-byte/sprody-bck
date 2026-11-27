@@ -1,0 +1,41 @@
+# Tareas
+
+- [x] 1. Base de datos:
+  - `schema.sql`: `deporte_id NOT NULL` y `organizador_id NULL` con FKs, índices únicos parciales (sistema / personalizadas), índice de `organizador_id` y `fn_validar_torneo` con deporte y dueño.
+  - Migración `2026-11-28-catalogo-deportes-plantillas.sql`: ALTER idempotente, backfill de deporte, abortos explícitos, índices, trigger, NOTICE y seed por defecto por nombre.
+- [x] 2. Dominio: `ScoringTemplate.sportId` / `ownerId` / `isSystem` (más model y mappers), `SportRepository`, `ScoringTemplateRepository.listVisible` y `templateUsableFor`. `TournamentCatalog.findTemplate` reemplaza a `isTemplateAvailable`.
+- [x] 3. Aplicación:
+  - `ListSports`.
+  - `ListScoringTemplates`: ADMIN ve sistema + propias; SADMIN ve todas.
+  - `CreateTournament` / `UpdateTournament` con la tabla de validación (dueño = organizador del torneo) y D18.
+- [x] 4. Infraestructura: `PgSportRepository`, `PgScoringTemplateRepository` y `PgTournamentCatalog.findTemplate`. `PgTournamentRepository.update` re-copia las reglas bajo `lockTournament` y revalida que no haya partidos jugados.
+- [x] 5. HTTP:
+  - `CatalogoModule` registrado en `AppModule`.
+  - `DeportesController`: `@Public`, `@Throttle` 60/min, `Cache-Control: public, max-age=300`.
+  - `PlantillasController`: `@Roles('ADMIN')`, `@Throttle` con `PLANTILLAS_POR_MINUTO`, `Cache-Control: private, no-cache` + `Vary: Origin, Authorization, Cookie`, `ListScoringTemplatesQueryDto`.
+  - Presenters con `tipo` y `organizadorId`, sin datos del dueño.
+  - `UpdateTournamentDto.plantillaId`.
+  - Swagger.
+- [x] 6. Tests unitarios:
+  - Presenters: campos exactos, `tipo`, sin `activo` ni timestamps.
+  - `templateUsableFor`: sistema, propia, ajena, otro deporte, inactiva.
+  - Casos de uso de listado: ADMIN contra SADMIN.
+  - Create/Update: plantilla ajena → 400 con el mismo mensaje que inexistente; otro deporte → 400; SADMIN editando un torneo ajeno puede usar la del dueño y no la suya; todos los casos de PATCH.
+  - DTO, controllers y módulos.
+- [x] 7. e2e:
+  - `/deportes`: anónimo responde 200 con el header; 429 al pasar el límite.
+  - `/plantillas`: 401 y 403; un ADMIN no ve la personalizada de otro ADMIN y sí la suya; un SADMIN ve las dos; `?deporteId=` filtra.
+  - POST/PATCH `/torneos` con plantilla ajena o de otro deporte → 400.
+- [x] 8. pg:
+  - Visibilidad y filtros; orden con las del sistema primero; reglas agrupadas.
+  - Migración: dos corridas sin duplicados; no pisa cambios; lo existente queda del sistema; backfill de un deporte y de varios; aborto sin torneos; índices parciales permiten "Clásica" del sistema y "Clásica" personal en el mismo deporte.
+  - Trigger: rechaza una plantilla ajena o de otro deporte; un torneo legado se edita sin error.
+  - `PATCH plantillaId` re-copia las reglas y responde 409 si hay partidos jugados.
+  - Crear un torneo con las plantillas del seed, leídas por nombre.
+- [x] 9. `npm run lint` sin disables nuevos.
+- [x] 10. Documentación en `docs/endpoints-nuevos.md`:
+  - Los dos endpoints, la visibilidad y los cambios en POST/PATCH.
+  - Correr la migración antes del deploy; el front queda roto hasta adaptarse.
+  - **Regla para el front**: los selects de deporte y plantilla se llenan siempre desde `GET /deportes` y `GET /plantillas?deporteId=`, sin ids fijos, mapas ni nombres hardcodeados, y soportan lista vacía, una opción o muchas.
+- [ ] 11. (Repo del front, fuera de este cambio del back) Front (mismo deploy): selects dinámicos según esa regla, agrupando por `tipo`. Sacar `DEPORTES_MAP`, el `plantillaId` fijo y la opción "Por fase".
+- [ ] 12. (Pendiente; la Fase 2 no se implementa acá) Abrir el cambio `plantillas-personalizadas` (Fase 2) con las decisiones d31 a d36.
