@@ -16,6 +16,8 @@ import {
   MatchHasPredictionsError,
   MatchNotEditableError,
   MatchNotFoundError,
+  TeamHasMatchesError,
+  TeamNotFoundError,
   TournamentFinishedError,
 } from './../src/application/tournaments/errors.js';
 import { Tournament } from './../src/domain/tournament/tournament.js';
@@ -329,5 +331,104 @@ describe('DELETE /torneos/:torneoId/partidos/:partidoId (e2e)', () => {
     expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['ADMIN', 'SUPERVISOR']);
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(30);
     expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+  });
+});
+
+describe('DELETE /torneos/:torneoId/equipos/:equipoId (e2e)', () => {
+  let app: INestApplication;
+  const findById = vi.fn();
+  const removeTeam = vi.fn();
+  const isSupervisorOf = vi.fn();
+  let roles: string[] = ['ADMIN'];
+  let userId = U;
+  const auth = { Authorization: 'Bearer x' };
+  const url = `/torneos/${T}/equipos/${A}`;
+
+  beforeEach(async () => {
+    roles = ['ADMIN'];
+    userId = U;
+    findById.mockReset().mockResolvedValue(tournament('publico'));
+    removeTeam.mockReset().mockResolvedValue(undefined);
+    isSupervisorOf.mockReset().mockResolvedValue(false);
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConnectionManager)
+      .useValue({ onModuleInit: async () => undefined, onModuleDestroy: async () => undefined })
+      .overrideProvider(TournamentRepository)
+      .useValue({ findById })
+      .overrideProvider(TournamentSupervisorRepository)
+      .useValue({ isSupervisorOf })
+      .overrideProvider(FixtureRepository)
+      .useValue({ removeTeam })
+      .overrideProvider(TokenIssuer)
+      .useValue({ verifyAccess: () => ({ sub: userId, passwordUpdatedAt: null }) })
+      .overrideProvider(UserRepository)
+      .useValue({
+        findById: async (id: string) => ({ id, active: true, passwordUpdatedAt: null, mustChangePassword: false }),
+      })
+      .overrideProvider(RoleRepository)
+      .useValue({ findNamesByUserId: async () => roles })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+        exceptionFactory: validationExceptionFactory,
+      }),
+    );
+    app.useGlobalFilters(new AuthErrorFilter(), new TournamentErrorFilter());
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('204 sin cuerpo y quita el equipo del torneo', async () => {
+    const res = await request(app.getHttpServer()).delete(url).set(auth).expect(204);
+    expect(res.text).toBe('');
+    expect(removeTeam).toHaveBeenCalledWith(T, A);
+  });
+
+  it('400 con UUID inválido; 401 sin sesión; 403 JUGADOR o quien no gestiona', async () => {
+    await request(app.getHttpServer()).delete(`/torneos/${T}/equipos/x`).set(auth).expect(400);
+    await request(app.getHttpServer()).delete(url).expect(401);
+    roles = ['JUGADOR'];
+    await request(app.getHttpServer()).delete(url).set(auth).expect(403);
+    roles = ['SUPERVISOR'];
+    userId = B;
+    await request(app.getHttpServer()).delete(url).set(auth).expect(403);
+    expect(removeTeam).not.toHaveBeenCalled();
+  });
+
+  it('supervisor de ese torneo y SADMIN: 204', async () => {
+    roles = ['SUPERVISOR'];
+    userId = B;
+    isSupervisorOf.mockResolvedValue(true);
+    await request(app.getHttpServer()).delete(url).set(auth).expect(204);
+    roles = ['SADMIN'];
+    isSupervisorOf.mockResolvedValue(false);
+    await request(app.getHttpServer()).delete(url).set(auth).expect(204);
+    expect(removeTeam).toHaveBeenCalledTimes(2);
+  });
+
+  it('404 si el equipo no es del torneo; 409 equipo_con_partidos y torneo_finalizado', async () => {
+    removeTeam.mockRejectedValueOnce(new TeamNotFoundError());
+    await request(app.getHttpServer()).delete(url).set(auth).expect(404);
+    removeTeam.mockRejectedValueOnce(new TeamHasMatchesError(2));
+    const con = await request(app.getHttpServer()).delete(url).set(auth).expect(409);
+    expect(con.body).toMatchObject({ motivo: 'equipo_con_partidos', partidos: 2 });
+    findById.mockResolvedValueOnce(tournament('publico', 'finalizado'));
+    const fin = await request(app.getHttpServer()).delete(url).set(auth).expect(409);
+    expect(fin.body.motivo).toBe('torneo_finalizado');
+  });
+
+  it('declara 204, roles de gestor y el throttle de escrituras', () => {
+    const handler = PartidosController.prototype.quitarEquipo;
+    expect(Reflect.getMetadata('__httpCode__', handler)).toBe(204);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['ADMIN', 'SUPERVISOR']);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(30);
   });
 });

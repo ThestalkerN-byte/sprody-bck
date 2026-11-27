@@ -22,6 +22,7 @@ import {
   NotAllowedToViewTournamentError,
   RoundNotFoundError,
   TeamAlreadyPlaysInRoundError,
+  TeamHasMatchesError,
   TeamNotFoundError,
   type MatchIssue,
   AlreadySupervisorError,
@@ -56,6 +57,7 @@ export class TournamentErrorFilter implements ExceptionFilter<TournamentApplicat
       error: name,
       ...(reason ? { motivo: reason } : {}),
       ...(error instanceof MatchHasPredictionsError ? { pronosticos: error.predictions } : {}),
+      ...(error instanceof TeamHasMatchesError ? { partidos: error.matches } : {}),
       ...(details ? { detalles: details } : {}),
     });
   }
@@ -100,6 +102,7 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof TeamAlreadyPlaysInRoundError ||
     error instanceof MatchNotEditableError ||
     error instanceof MatchHasPredictionsError ||
+    error instanceof TeamHasMatchesError ||
     error instanceof PredictionClosedError ||
     error instanceof ResultNotAllowedError ||
     error instanceof CannotRemoveOrganizerError ||
@@ -127,6 +130,7 @@ function reasonOf(error: TournamentApplicationError): ConflictReason | undefined
   if (
     error instanceof MatchHasPredictionsError ||
     error instanceof MatchNotEditableError ||
+    error instanceof TeamHasMatchesError ||
     error instanceof TournamentFinishedError
   ) {
     return error.reason;

@@ -27,6 +27,7 @@ import {
   ResultNotAllowedError,
   RoundNotFoundError,
   TeamAlreadyPlaysInRoundError,
+  TeamHasMatchesError,
   TeamNotFoundError,
   ParticipantNotFoundError,
   CannotRemoveOrganizerError,
@@ -81,6 +82,7 @@ describe('TournamentErrorFilter', () => {
     [new PredictionClosedError(), 409],
     [new ResultNotAllowedError(), 409],
     [new MatchHasPredictionsError(3), 409],
+    [new TeamHasMatchesError(2), 409],
   ])('%s se traduce a %i', (error, expected) => {
     const { status, body } = run(error);
     expect(status).toBe(expected);
@@ -94,6 +96,17 @@ describe('TournamentErrorFilter', () => {
     const issues = [{ partidoId: 'p1', motivo: 'cerrado' as const }];
     expect(run(new PredictionClosedError(issues)).body).toMatchObject({ statusCode: 409, detalles: issues });
     expect(run(new MatchNotFoundError()).body).not.toHaveProperty('detalles');
+  });
+
+  it('409 equipo_con_partidos trae la cantidad de partidos', () => {
+    expect(run(new TeamHasMatchesError(2)).body).toEqual({
+      statusCode: 409,
+      message: 'El equipo juega 2 partidos en este torneo: eliminalos o cambiá los equipos antes de quitarlo',
+      error: 'Conflict',
+      motivo: 'equipo_con_partidos',
+      partidos: 2,
+    });
+    expect(run(new TeamHasMatchesError(1)).body.message).toMatch(/^El equipo juega 1 partido en/);
   });
 
   it('409 con motivo: con_pronosticos (y la cantidad), partido_jugado y torneo_finalizado', () => {
