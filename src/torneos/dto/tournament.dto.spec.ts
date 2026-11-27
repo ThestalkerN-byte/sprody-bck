@@ -86,8 +86,17 @@ describe('UpdateTournamentDto', () => {
       [],
     );
     expect(
-      await fields(UpdateTournamentDto, { plantillaId: 'x' }, true),
-    ).toEqual(['plantillaId']);
+      await fields(UpdateTournamentDto, { organizadorId: 'x' }, true),
+    ).toEqual(['organizadorId']);
+  });
+
+  it('plantillaId: acepta un UUID o null; rechaza lo demás', async () => {
+    expect(
+      await fields(UpdateTournamentDto, { plantillaId: '8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5968' }, true),
+    ).toEqual([]);
+    expect(await fields(UpdateTournamentDto, { plantillaId: null }, true)).toEqual([]);
+    expect(await fields(UpdateTournamentDto, { plantillaId: 'x' }, true)).toEqual(['plantillaId']);
+    expect(await fields(UpdateTournamentDto, { plantillaId: 5 }, true)).toEqual(['plantillaId']);
   });
 });
 

@@ -73,7 +73,10 @@ export class CreateTournamentDto {
   @Max(100, { message: 'Debe ser entre 1 y 100' })
   cantidadRondas!: number;
 
-  /** Plantilla de puntuación a copiar; debe existir y estar disponible. */
+  /**
+   * Plantilla de puntuación a copiar (de GET /plantillas?deporteId=): del sistema o propia,
+   * activa y del deporte del torneo. Sin plantilla, el torneo no tiene reglas.
+   */
   @ApiPropertyOptional({
     format: 'uuid',
     example: '8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5968',

@@ -17,6 +17,7 @@ import {
   TournamentLockedError,
   TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
+import { TEMPLATE_LOCKED_MESSAGE } from '../../application/tournaments/template-check.js';
 import { recalcPlaces } from './standings-writer.js';
 import { lockTournament } from './tournament-lock.js';
 import { ConnectionManager } from '../database/connectionManager.js';
@@ -194,8 +195,11 @@ export class PgTournamentRepository extends TournamentRepository {
   async update(
     t: Tournament,
     rounds: { from: number; to: number } | null,
+    options: { templateChanged?: boolean } = {},
   ): Promise<void> {
     await this.db.withTransaction(async (client) => {
+      // FOR UPDATE choca con el FOR NO KEY UPDATE de lockTournament: la carga de resultados en
+      // paralelo espera (o hace esperar) a esta edición.
       const current = await client.query<{ puestos_con_premio: number; estado: string }>(
         'SELECT puestos_con_premio, estado FROM torneos WHERE id = $1 FOR UPDATE',
         [t.id],
@@ -215,6 +219,15 @@ export class PgTournamentRepository extends TournamentRepository {
         if (played.rows.length > 0) {
           throw new TournamentLockedError(PRIZE_LOCKED_MESSAGE);
         }
+      }
+      if (options.templateChanged) {
+        // D18: revalida bajo el lock; un resultado cargado en paralelo ya puntuó con las reglas viejas.
+        const played = await client.query(
+          `SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+           WHERE r.torneo_id = $1 AND p.estado = 'jugado' LIMIT 1`,
+          [t.id],
+        );
+        if (played.rows.length > 0) throw new TournamentLockedError(TEMPLATE_LOCKED_MESSAGE);
       }
       if (rounds) {
         const matches = await client.query(
@@ -238,7 +251,8 @@ export class PgTournamentRepository extends TournamentRepository {
         `UPDATE torneos
          SET deporte_id = $2, nombre = $3, cantidad_rondas = $4, formato = $5, visibilidad = $6,
              ciudad = $7, complejo = $8, fecha_limite_pronosticos = $9, criterio_desempate = $10,
-             puestos_con_premio = $11, token_invitacion = $12, descripcion = $13, updated_at = now()
+             puestos_con_premio = $11, token_invitacion = $12, descripcion = $13, plantilla_id = $14,
+             updated_at = now()
          WHERE id = $1`,
         [
           t.id,
@@ -254,8 +268,20 @@ export class PgTournamentRepository extends TournamentRepository {
           t.prizePlaces,
           t.invitationToken,
           t.description,
+          t.templateId,
         ],
       );
+      if (options.templateChanged) {
+        // Las reglas del torneo son una copia: se reemplazan por las de la plantilla nueva.
+        await client.query('DELETE FROM torneo_reglas_puntuacion WHERE torneo_id = $1', [t.id]);
+        if (t.templateId) {
+          await client.query(
+            `INSERT INTO torneo_reglas_puntuacion (torneo_id, codigo, puntos)
+             SELECT $1, codigo, puntos FROM reglas_puntuacion WHERE plantilla_id = $2`,
+            [t.id, t.templateId],
+          );
+        }
+      }
       if (rounds && rounds.to > rounds.from) {
         await client.query(
           `INSERT INTO rondas (torneo_id, numero) SELECT $1, generate_series($2::int + 1, $3::int)`,

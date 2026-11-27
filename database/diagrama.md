@@ -13,6 +13,8 @@ erDiagram
   deportes ||--o{ torneos : clasifica
   plantillas_puntuacion ||--o{ torneos : "sirve de base"
   plantillas_puntuacion ||--o{ reglas_puntuacion : define
+  deportes ||--o{ plantillas_puntuacion : agrupa
+  usuarios |o--o{ plantillas_puntuacion : "personaliza"
   torneos ||--o{ torneo_reglas_puntuacion : copia
 
   torneos ||--o{ torneo_equipos : incluye
@@ -88,6 +90,8 @@ erDiagram
 
   plantillas_puntuacion {
     uuid id PK
+    uuid deporte_id FK
+    uuid organizador_id FK "NULL = del sistema"
     string nombre
     boolean activa
   }
