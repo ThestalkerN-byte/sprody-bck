@@ -23,7 +23,8 @@
     "sprody/tournament-write-requires-lock": "error",
     "sprody/lock-result-checked": "error",
     "sprody/admin-presenter-scope": "error",
-    "sprody/like-requires-escape": "error"
+    "sprody/like-requires-escape": "error",
+    "sprody/session-cache-control": "error"
   },
   "overrides": [
     {
