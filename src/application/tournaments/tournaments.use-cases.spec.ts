@@ -1035,6 +1035,7 @@ describe('ListTournaments', () => {
       organizerId: id(),
       sportId: id(),
       templateId: null,
+      templateIsCustom: false,
       name: 'Copa',
       description: 'Grupo de la oficina',
       roundCount: 3,
@@ -1075,6 +1076,30 @@ describe('ListTournaments', () => {
       repo.searchResult = [card({ visibility: 'publico' }), card({ viewerIsMember: true })];
       const page = await listTournaments.execute(jugador, base);
       expect(page.items.map((i) => i.kind)).toEqual(['full', 'full']);
+    });
+
+    it('d25: el id de una plantilla personalizada solo lo ven su dueño y un SADMIN', async () => {
+      const beto = id();
+      const custom = id();
+      const system = id();
+      repo.searchResult = [
+        card({ organizerId: beto, visibility: 'publico', templateId: custom, templateIsCustom: true }),
+        card({ organizerId: beto, viewerIsMember: true, templateId: custom, templateIsCustom: true }),
+        card({ organizerId: beto, visibility: 'publico', templateId: system, templateIsCustom: false }),
+      ];
+      const templatesFor = async (actor: { userId: UUID; roles: string[] } | null, all = false) =>
+        (await listTournaments.execute(actor, { ...base, all })).items.map(
+          (i) => (i.card as TournamentCard).templateId,
+        );
+      const ana = { userId: id(), roles: ['ADMIN'] };
+      // Ana (otro ADMIN), un anónimo y un miembro del privado no ven cuál es; la del sistema sí.
+      expect(await templatesFor(ana)).toEqual([null, null, system]);
+      expect(await templatesFor(null)).toEqual([null, null, system]);
+      expect(await templatesFor(jugador)).toEqual([null, null, system]);
+      // Beto (el dueño) y un SADMIN, en Explorar o con todos=true, sí.
+      expect(await templatesFor({ userId: beto, roles: ['ADMIN'] })).toEqual([custom, custom, system]);
+      expect(await templatesFor(sadmin)).toEqual([custom, custom, system]);
+      expect(await templatesFor(sadmin, true)).toEqual([custom, custom, system]);
     });
 
     it('todos=true (SADMIN) devuelve completo el privado que Explorar reduce', async () => {

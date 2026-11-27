@@ -26,6 +26,8 @@ const BETO = '33333333-3333-4333-8333-333333333333';
 const ROOT = '44444444-4444-4444-8444-444444444444';
 const JUGADOR = '55555555-5555-4555-8555-555555555555';
 const SUPER = '66666666-6666-4666-8666-666666666666';
+/** ADMIN que todavía tiene que cambiar la contraseña. */
+const MUST = '77777777-7777-4777-8777-777777777777';
 const FUTBOL = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TENIS = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SYS = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -40,6 +42,7 @@ const ROLES: Record<string, string[]> = {
   [ROOT]: ['SADMIN'],
   [JUGADOR]: ['JUGADOR'],
   [SUPER]: ['SUPERVISOR'],
+  [MUST]: ['ADMIN'],
 };
 
 const listing = (id: string, sportId: string, owner: string | null, name: string): ScoringTemplateListing => ({
@@ -105,7 +108,7 @@ describe('Catálogo de deportes y plantillas (e2e)', () => {
       .overrideProvider(UserRepository)
       .useValue({
         findById: async (id: string) => ({
-          id, active: true, passwordUpdatedAt: null, mustChangePassword: false,
+          id, active: true, passwordUpdatedAt: null, mustChangePassword: id === MUST,
           email: 'x@x.com', name: 'X', lastName: null,
         }),
       })
@@ -154,6 +157,13 @@ describe('Catálogo de deportes y plantillas (e2e)', () => {
       await request(app.getHttpServer()).get('/plantillas').set(as(SUPER)).expect(403);
     });
 
+    it('un ADMIN que debe cambiar la contraseña recibe 403 (no la lista)', async () => {
+      const res = await request(app.getHttpServer()).get('/plantillas').set(as(MUST)).expect(403);
+      expect(JSON.stringify(res.body)).not.toContain(SYS);
+      // /deportes es pública: sigue respondiendo.
+      await request(app.getHttpServer()).get('/deportes').set(as(MUST)).expect(200);
+    });
+
     it('d25: un ADMIN ve las del sistema y la suya, nunca la de otro ADMIN', async () => {
       const ana = await request(app.getHttpServer()).get('/plantillas').set(as(ANA)).expect(200);
       expect(ids(ana.body)).toEqual([SYS, DE_ANA, SYS_TENIS]);
@@ -172,7 +182,9 @@ describe('Catálogo de deportes y plantillas (e2e)', () => {
         organizadorId: BETO, reglas: { resultadoExacto: 3, aciertoGanador: 1 },
       });
       expect(res.body[0]).toMatchObject({ tipo: 'sistema', organizadorId: null });
-      expect(res.headers['cache-control']).toBe('private, max-age=60');
+      expect(res.headers['cache-control']).toBe('private, no-cache');
+      expect(res.headers.vary).toMatch(/Authorization/);
+      expect(res.headers.vary).toMatch(/Cookie/);
     });
 
     it('?deporteId= filtra; inválido o con params extra responde 400', async () => {

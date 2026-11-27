@@ -3,7 +3,9 @@
 -- Uso: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/2026-11-28-catalogo-deportes-plantillas.sql
 --
 -- Correrla con la API detenida y ANTES del deploy del back (y del front adaptado, D8): es una sola
--- transacción y toma locks sobre plantillas_puntuacion y torneos.
+-- transacción. Toma ACCESS EXCLUSIVE sobre plantillas_puntuacion y, por las FKs nuevas, SHARE ROW
+-- EXCLUSIVE sobre deportes y usuarios (frena sus escrituras mientras dura). Con lock_timeout, si
+-- la API quedó prendida aborta (sin aplicar nada) en vez de quedar esperando y frenar todo detrás.
 --
 -- Qué hace:
 --   1. Agrega plantillas_puntuacion.deporte_id y .organizador_id (NULL = del sistema) con sus FKs.
@@ -19,6 +21,8 @@
 --      Re-correrla no reactiva bajas, no pisa nombres, descripciones ni puntos (D11/d28).
 
 BEGIN;
+
+SET LOCAL lock_timeout = '10s';
 
 -- 1. Columnas y FKs -----------------------------------------------------------------------------
 ALTER TABLE plantillas_puntuacion ADD COLUMN IF NOT EXISTS deporte_id uuid;

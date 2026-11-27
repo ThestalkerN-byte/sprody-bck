@@ -36,12 +36,13 @@ describe('DeportesController', () => {
 });
 
 describe('PlantillasController', () => {
-  it('exige ADMIN (SADMIN pasa por el guard), 60/min y cachea private 1 min', () => {
+  it('exige ADMIN (SADMIN pasa por el guard), 60/min y no se reusa entre sesiones', () => {
     const handler = PlantillasController.prototype.listar;
     expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['ADMIN']);
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(60);
     expect(Reflect.getMetadata('__headers__', handler)).toEqual([
-      { name: 'Cache-Control', value: 'private, max-age=60' },
+      { name: 'Vary', value: 'Origin, Authorization, Cookie' },
+      { name: 'Cache-Control', value: 'private, no-cache' },
     ]);
   });
 

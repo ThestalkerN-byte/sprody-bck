@@ -221,7 +221,7 @@ Solo ADMIN y SADMIN (401 sin sesión, 403 para JUGADOR o SUPERVISOR). Plantillas
 
 - **Orden:** por deporte, primero las del sistema y después por nombre.
 - **Límite:** 60 pedidos por minuto por usuario (429).
-- **Cache:** `Cache-Control: private, max-age=60` (la lista depende de quién la pide).
+- **Cache:** `Cache-Control: private, no-cache` y `Vary: Origin, Authorization, Cookie` (el `@Header` reemplaza el `Vary: Origin` de CORS, por eso se repite): la lista depende de quién la pide, así que el navegador revalida siempre (ETag) y nunca reusa la respuesta de otra sesión.
 
 ### Cambios en `POST /torneos` y `PATCH /torneos/:torneoId`
 `plantillaId` tiene que ser una plantilla **activa**, **del deporte del torneo** y **del sistema o del organizador del torneo**:
@@ -241,6 +241,7 @@ Solo ADMIN y SADMIN (401 sin sesión, 403 para JUGADOR o SUPERVISOR). Plantillas
 - **`PATCH` que cambia el deporte** sin mandar `plantillaId`, con la plantilla actual de otro deporte: 400 en `plantillaId` ("La plantilla del torneo es de otro deporte: elegí una del nuevo deporte"). Hay que mandar una plantilla del deporte nuevo (o `null`).
 - **Torneos existentes:** no se re-validan. Uno cuya plantilla quedó de otro deporte se sigue editando normalmente mientras no se cambie el deporte ni la plantilla; sus reglas no cambian.
 - La base valida lo mismo con un trigger (`fn_validar_torneo`).
+- **`GET /torneos`** (cambio de la revisión de seguridad): si la plantilla del torneo es **personalizada**, `plantillaId` sale en `null` para todos salvo el organizador del torneo y un SADMIN. Así otro organizador (o un participante) no ve qué plantilla propia usa ese organizador. Las del sistema se siguen mostrando.
 
 ### Regla para el front: selects siempre dinámicos
 Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:

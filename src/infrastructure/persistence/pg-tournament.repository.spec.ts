@@ -16,7 +16,7 @@ const row = {
   formato: 'liga', visibilidad: 'privado', ciudad: null, complejo: null, fecha_limite_pronosticos: null,
   criterio_desempate: 'puntos_aciertos_fecha', puestos_con_premio: 0, token_invitacion: null,
   descripcion: 'Verano', created_at: AT, updated_at: AT, deporte_nombre: 'Fútbol', cantidad_participantes: '7',
-  es_miembro: false, total: '13',
+  es_miembro: false, total: '13', plantilla_personalizada: true,
 };
 
 describe('containsPattern', () => {
@@ -51,7 +51,9 @@ describe('PgTournamentRepository.search', () => {
       participantCount: 7,
       description: 'Verano',
       viewerIsMember: false,
+      templateIsCustom: true,
     });
+    expect(sql).toMatch(/pp\.organizador_id IS NOT NULL\) AS plantilla_personalizada/);
     expect(page.items[0]).not.toHaveProperty('invitationToken');
   });
 

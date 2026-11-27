@@ -12,7 +12,7 @@
 - [x] 5. HTTP:
   - `CatalogoModule` registrado en `AppModule`.
   - `DeportesController`: `@Public`, `@Throttle` 60/min, `Cache-Control: public, max-age=300`.
-  - `PlantillasController`: `@Roles('ADMIN')`, `@Throttle` con `PLANTILLAS_POR_MINUTO`, `Cache-Control: private, max-age=60`, `ListScoringTemplatesQueryDto`.
+  - `PlantillasController`: `@Roles('ADMIN')`, `@Throttle` con `PLANTILLAS_POR_MINUTO`, `Cache-Control: private, no-cache` + `Vary: Origin, Authorization, Cookie`, `ListScoringTemplatesQueryDto`.
   - Presenters con `tipo` y `organizadorId`, sin datos del dueño.
   - `UpdateTournamentDto.plantillaId`.
   - Swagger.

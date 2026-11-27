@@ -9,7 +9,7 @@
 | D4 | Relación 1:N plantilla → deporte: `plantillas_puntuacion.deporte_id NOT NULL`. |
 | D5 | Array plano, sin paginado. |
 | D6 | Orden: deportes `lower(nombre), id`. Plantillas: deporte, primero las del sistema, luego `lower(nombre), id`. |
-| D7 | `Cache-Control`: `/deportes` → `public, max-age=300`; `/plantillas` → `private, max-age=60` (ver d36). |
+| D7 | `Cache-Control`: `/deportes` → `public, max-age=300`; `/plantillas` → `private, no-cache` + `Vary: Origin, Authorization, Cookie` (revisión de seguridad: con `max-age=60` el navegador reusaba la lista de otra sesión; ver d36). |
 | D8 / D19 | UUIDs nuevos generados por la base (`gen_random_uuid()`), distintos en cada ambiente. Idempotencia por nombre. |
 | D11 | El seed no pisa cambios del administrador. |
 | D12 | Una plantilla activa sin reglas se lista con 0/0. |
@@ -175,12 +175,8 @@ Alcance: con (a) y 90 minutos, entre 3 y 5 días; con (b) y penales, aproximadam
 - **Cambio de deporte con la plantilla actual inactiva:** 400 en `plantillaId`, "La plantilla del torneo ya no está disponible: elegí una del nuevo deporte". Si no, lo rechazaría el trigger con un 500.
 - **Seed de reglas (D11):** además de `ON CONFLICT (plantilla_id, codigo) DO NOTHING`, solo carga reglas en las plantillas del seed que no tienen ninguna. Así, re-correr la migración no completa una regla que el administrador sacó a propósito.
 - **Backfill (d27):** si hay empate entre deportes, toma el menor `deporte_id`, para que el resultado sea determinista. La migración también aborta si hay personalizadas duplicadas. Hoy no puede pasar, pero cubre una re-corrida después de la Fase 2.
-- **Hallazgo d25:** `GET /torneos` (tarjeta completa) ya exponía `plantillaId` a cualquiera en los torneos públicos, a los miembros en los privados y al SADMIN con `todos=true`. El contrato se mantiene. Es un id opaco:
-  - ningún endpoint resuelve nombre, descripción o reglas a partir de él, y las reglas copiadas del torneo no se exponen;
-  - `GET /plantillas` no lo lista para un ADMIN ajeno;
-  - usarlo en `POST`/`PATCH` responde igual que una plantilla inexistente.
-
-  Las respuestas de `POST`/`PATCH /torneos` incluyen `plantillaId`, pero solo las ve el organizador o un SADMIN. La tarjeta reducida de un privado no lo incluye.
+- **Hallazgo d25:** `GET /torneos` (tarjeta completa) exponía `plantillaId` a cualquiera en los torneos públicos, a los miembros en los privados y al SADMIN con `todos=true`. Con plantillas personalizadas, ese id le decía a Ana qué plantilla propia usa Beto (y cuáles de sus torneos comparten la misma). Revisión de seguridad: la consulta trae `plantilla_personalizada` y `ListTournaments` deja `plantillaId` en null si la plantilla es personalizada y quien mira no es el organizador del torneo ni un SADMIN. Las del sistema se siguen mostrando. Las respuestas de `POST`/`PATCH /torneos` incluyen `plantillaId`, pero solo las ve el organizador o un SADMIN. La tarjeta reducida de un privado no lo incluye.
+- **PATCH con lectura vieja (revisión de seguridad):** el caso de uso arma el torneo con una lectura previa al lock. `PgTournamentRepository.update` solo escribe `plantilla_id` si el PATCH la cambia; si no, deja la que tiene la base bajo el `FOR UPDATE`. Antes, un PATCH de nombre en paralelo con un cambio de plantilla volvía a la plantilla vieja y dejaba las reglas copiadas de la nueva. Si el PATCH pide la plantilla que ya tiene la base, no re-copia.
 
 ## Riesgos
 - Front roto hasta adaptarse (D8). Desplegar juntos.

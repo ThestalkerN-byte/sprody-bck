@@ -6,6 +6,7 @@ import { ListScoringTemplates } from '../src/application/catalog/list-scoring-te
 import { ValidationFailedError } from '../src/application/auth/errors.js';
 import { CreateTournament } from '../src/application/tournaments/create-tournament.js';
 import { TournamentLockedError } from '../src/application/tournaments/errors.js';
+import { ListTournaments } from '../src/application/tournaments/list-tournaments.js';
 import { RecordMatchResult } from '../src/application/tournaments/record-match-result.js';
 import {
   TEMPLATE_UNAVAILABLE_MESSAGE,
@@ -245,6 +246,38 @@ describe.skipIf(!url)('Catálogo de deportes y plantillas contra Postgres', () =
       await expect(update.execute(asAna(), t.id, { templateId: sysAlfa, name: 'Otro' })).resolves.toMatchObject({
         name: 'Otro',
       });
+    });
+
+    it('un PATCH con una lectura vieja que no cambia la plantilla no pisa la que se cambió en paralelo', async () => {
+      const t = await newTournament(sysAlfa);
+      // B lee el torneo (plantilla sysAlfa) antes de que A lo cambie a la de Ana.
+      const staleB = (await tournaments.findById(t.id))!;
+      await update.execute(asAna(), t.id, { templateId: deAna });
+      // B solo cambia el nombre, con su snapshot viejo.
+      await tournaments.update(staleB.with({ name: `B ${tag}` }), null, { templateChanged: false });
+      const after = (await tournaments.findById(t.id))!;
+      expect(after.name).toBe(`B ${tag}`);
+      // La plantilla y las reglas copiadas siguen siendo las de A (no sysAlfa con reglas de deAna).
+      expect(after.templateId).toBe(deAna);
+      expect(await rulesOf(t.id)).toEqual({ resultado_exacto: 7, acierto_ganador: 0 });
+      // Si un PATCH viejo pide la plantilla que ya tiene, no re-copia ni choca con jugados.
+      await tournaments.update(staleB.with({ templateId: deAna }), null, { templateChanged: true });
+      expect(await rulesOf(t.id)).toEqual({ resultado_exacto: 7, acierto_ganador: 0 });
+    });
+
+    it('d25: GET /torneos no le muestra a Beto qué plantilla personalizada usa Ana', async () => {
+      const propia = await newTournament(deAna);
+      const delSistema = await newTournament(sysAlfa);
+      const listing = new ListTournaments(tournaments);
+      const templateOf = async (actor: { userId: UUID; roles: string[] } | null, all = false) => {
+        const page = await listing.execute(actor, { page: 1, limit: 100, search: `Torneo ${tag}`, all });
+        const byId = new Map(page.items.map((i) => [i.card.id, i.card as { templateId?: UUID | null }]));
+        return [byId.get(propia.id)?.templateId, byId.get(delSistema.id)?.templateId];
+      };
+      expect(await templateOf({ userId: beto, roles: ['ADMIN'] })).toEqual([null, sysAlfa]);
+      expect(await templateOf(null)).toEqual([null, sysAlfa]);
+      expect(await templateOf(asAna())).toEqual([deAna, sysAlfa]);
+      expect(await templateOf(asSadmin(), true)).toEqual([deAna, sysAlfa]);
     });
 
     it('cambiar el deporte sin plantilla nueva con la actual de otro deporte es 400', async () => {

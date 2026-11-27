@@ -67,7 +67,7 @@ export class ListTournaments {
     const fullAccess = query.all === true;
     return {
       ...page,
-      items: page.items.map((card) => toListItem(card, fullAccess)),
+      items: page.items.map((card) => toListItem(card, fullAccess, actor)),
     };
   }
 }
@@ -75,9 +75,16 @@ export class ListTournaments {
 function toListItem(
   card: TournamentCard,
   fullAccess: boolean,
+  actor: TournamentActor | null,
 ): TournamentListItem {
   if (fullAccess || card.visibility === 'publico' || card.viewerIsMember) {
-    return { kind: 'full', card };
+    // d25: el id de una plantilla personalizada solo lo ve su dueño (el organizador) o un SADMIN.
+    // A Ana no se le muestra qué plantilla propia usa Beto, ni en un público ni siendo miembro.
+    const seesTemplate =
+      !card.templateIsCustom ||
+      actor?.userId === card.organizerId ||
+      actor?.roles.includes('SADMIN') === true;
+    return { kind: 'full', card: seesTemplate ? card : { ...card, templateId: null } };
   }
   return {
     kind: 'restricted',

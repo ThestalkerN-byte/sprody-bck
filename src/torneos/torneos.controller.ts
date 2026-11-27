@@ -158,6 +158,7 @@ export class TorneosController {
       '`soloMisTorneos=true` requiere sesión (401) y devuelve los torneos donde el usuario es organizador, supervisor o participante. ' +
       '`todos=true` requiere sesión y rol SADMIN (401/403). `soloMisTorneos` y `todos` juntos responden 400. ' +
       'Un privado del que el usuario no es miembro se devuelve reducido (id, nombre, deporte, visibilidad, participantes); con `todos=true` se devuelve completo. ' +
+      'Si la plantilla del torneo es personalizada, `plantillaId` sale en null salvo para el organizador del torneo o un SADMIN (no se revela qué plantilla propia usa otro organizador). ' +
       'Una `busqueda` vacía se ignora (mínimo 3 caracteres). Un token inválido o vencido, o un usuario que debe cambiar su contraseña, se trata como pedido anónimo. ' +
       `Máximo ${LISTADO_POR_MINUTO} pedidos por minuto por IP (429).`,
   })

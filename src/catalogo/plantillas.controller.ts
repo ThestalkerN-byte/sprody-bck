@@ -22,8 +22,11 @@ export class PlantillasController {
   @Get()
   @Roles('ADMIN')
   @Throttle({ default: { limit: PLANTILLAS_POR_MINUTO, ttl: 60_000 } })
-  // private: la lista depende de quién la pide (incluye sus plantillas personalizadas).
-  @Header('Cache-Control', 'private, max-age=60')
+  // La lista depende de quién la pide (incluye sus personalizadas). Con `max-age` el navegador
+  // la reusaba sin preguntar: si en el mismo navegador Ana cerraba sesión y entraba Beto, Beto
+  // veía las de Ana. `no-cache` revalida siempre (ETag) y `Vary` separa por sesión.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   @ApiOperation({
     summary: 'Lista las plantillas de puntuación',
     description:
@@ -33,7 +36,7 @@ export class PlantillasController {
       '(una regla ausente vale 0). Orden: por deporte, primero las del sistema, después por nombre. ' +
       '`deporteId` filtra; si no existe o está inactivo responde `[]`. Sin paginado. ' +
       'Los ids los genera la base y cambian entre ambientes: el front no usa ids ni nombres fijos. ' +
-      `Máximo ${PLANTILLAS_POR_MINUTO} pedidos por minuto por usuario (429). Cache-Control: private, max-age=60.`,
+      `Máximo ${PLANTILLAS_POR_MINUTO} pedidos por minuto por usuario (429). Cache-Control: private, no-cache (revalida con ETag); Vary: Origin, Authorization, Cookie.`,
   })
   @ApiOkResponse({ description: 'Plantillas visibles', type: ScoringTemplateResponseDto, isArray: true })
   @ApiErrors(400, 401, 429)
