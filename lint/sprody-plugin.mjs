@@ -267,6 +267,39 @@ export default {
         };
       },
     },
+    // Un GET @OptionalAuth() responde distinto con y sin sesión (en GET /torneos, la tarjeta
+    // reducida trae el alias solo con sesión). Sin Cache-Control explícito, un proxy o el
+    // navegador pueden reusar la respuesta de una sesión para otra o para un anónimo. Exige el
+    // header; session-cache-control valida su valor y el Vary.
+    'optional-auth-cache-control': {
+      create(ctx) {
+        const isCacheHeader = (d) =>
+          d.expression.type === 'CallExpression' &&
+          d.expression.callee.name === 'Header' &&
+          d.expression.arguments[0] &&
+          (textOf(d.expression.arguments[0]) ?? '').toLowerCase() === 'cache-control';
+        return {
+          ClassDeclaration(cls) {
+            const cd = (cls.decorators ?? []).map(decoName);
+            if (!cd.includes('Controller')) return;
+            const classOptional = cd.includes('OptionalAuth');
+            for (const m of cls.body.body) {
+              if (m.type !== 'MethodDefinition') continue;
+              const decorators = m.decorators ?? [];
+              const md = decorators.map(decoName);
+              if (!md.includes('Get') || md.includes('Public')) continue;
+              if (!classOptional && !md.includes('OptionalAuth')) continue;
+              if (decorators.some(isCacheHeader)) continue;
+              ctx.report({
+                node: m.key,
+                message:
+                  "GET con @OptionalAuth() sin @Header('Cache-Control', ...): la respuesta cambia según la sesión. Usá 'private, no-cache' + Vary: Origin, Authorization, Cookie (o 'no-store').",
+              });
+            }
+          },
+        };
+      },
+    },
     // En un caso de uso, el estado del torneo (`isFinished`) se mira recién después del permiso
     // (assertCanManage / assertIsOrganizer): si no, quien no gestiona un torneo privado recibe
     // 409 `motivo: "torneo_finalizado"` en vez de 403 y aprende su estado.
