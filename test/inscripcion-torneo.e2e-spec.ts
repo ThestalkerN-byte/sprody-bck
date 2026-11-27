@@ -318,6 +318,15 @@ describe('Inscripción del torneo (e2e)', () => {
       expect(all.body.data[0]).toMatchObject({ organizadorId: ANA, costoInscripcion: 5000, aliasTransferencia: ALIAS });
     });
 
+    it('la respuesta depende de la sesión: private, no-cache y Vary por Authorization y Cookie', async () => {
+      search.mockResolvedValue(page(card({})));
+      for (const res of [await list().expect(200), await list(JUGADOR).expect(200)]) {
+        expect(res.headers['cache-control']).toBe('private, no-cache');
+        expect(res.headers.vary).toMatch(/Authorization/);
+        expect(res.headers.vary).toMatch(/Cookie/);
+      }
+    });
+
     it('un público sale completo con null/null, también para un anónimo', async () => {
       search.mockResolvedValue(page(card({ visibility: 'publico', entryFee: null, transferAlias: null })));
       const res = await list().expect(200);

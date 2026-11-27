@@ -97,7 +97,7 @@ class MemTournaments extends TournamentRepository {
   async create(t: Tournament) {
     this.items.set(t.id, t);
   }
-  updateOptions: Array<{ templateChanged?: boolean } | undefined> = [];
+  updateOptions: Array<{ templateChanged?: boolean; before?: unknown } | undefined> = [];
   async update(
     t: Tournament,
     rounds: { from: number; to: number } | null,
@@ -782,7 +782,7 @@ describe('Casos de uso de torneos', () => {
         await expect(update.execute(org(), t.id, { templateId: sistema })).resolves.toMatchObject({
           templateId: sistema,
         });
-        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: true });
+        expect(tournaments.updateOptions.at(-1)).toMatchObject({ templateChanged: true });
         const propia = catalog.template(t.sportId, organizer);
         await expect(update.execute(org(), t.id, { templateId: propia })).resolves.toMatchObject({
           templateId: propia,
@@ -828,7 +828,7 @@ describe('Casos de uso de torneos', () => {
         await expect(
           update.execute(org(), t.id, { templateId: actual, name: 'Otro' }),
         ).resolves.toMatchObject({ templateId: actual, name: 'Otro' });
-        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: false });
+        expect(tournaments.updateOptions.at(-1)).toMatchObject({ templateChanged: false });
       });
 
       it('null deja el torneo sin plantilla', async () => {
@@ -836,7 +836,7 @@ describe('Casos de uso de torneos', () => {
         await expect(update.execute(org(), t.id, { templateId: null })).resolves.toMatchObject({
           templateId: null,
         });
-        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: true });
+        expect(tournaments.updateOptions.at(-1)).toMatchObject({ templateChanged: true });
       });
 
       it('cambiar el deporte sin plantillaId con la actual de otro deporte es 400', async () => {
@@ -878,7 +878,7 @@ describe('Casos de uso de torneos', () => {
         await expect(update.execute(org(), t.id, { name: 'Legado' })).resolves.toMatchObject({
           name: 'Legado',
         });
-        expect(tournaments.updateOptions.at(-1)).toEqual({ templateChanged: false });
+        expect(tournaments.updateOptions.at(-1)).toMatchObject({ templateChanged: false });
       });
     });
 
@@ -1004,6 +1004,14 @@ describe('Casos de uso de torneos', () => {
         await expect(update.execute(org(), t.id, { transferAlias: null })).rejects.toBeInstanceOf(
           TournamentFinishedError,
         );
+      });
+
+      it('pasa al repositorio la visibilidad e inscripción leídas antes del lock (409 si cambiaron)', async () => {
+        await update.execute(org(), t.id, { visibility: 'publico' });
+        expect(tournaments.updateOptions.at(-1)).toEqual({
+          templateChanged: false,
+          before: { visibility: 'privado', entryFee: 5000, transferAlias: 'torneo.sprody.mp' },
+        });
       });
     });
   });

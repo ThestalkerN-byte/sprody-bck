@@ -50,6 +50,7 @@ Devuelve la grilla de torneos para "Explorar" y "Mis Torneos". Se puede llamar s
   ```
 - Orden: del más nuevo al más viejo.
 - Límite: 60 pedidos por minuto por IP.
+- Caché: `Cache-Control: private, no-cache` y `Vary: Origin, Authorization, Cookie`. La respuesta depende de la sesión (con sesión la tarjeta reducida trae el alias): ningún proxy la guarda y el navegador revalida siempre, así que la de un usuario logueado no se le muestra a un anónimo en el mismo navegador. Lo mismo en las otras rutas que se pueden llamar con o sin sesión (posiciones, equipos y fixture).
 
 ### `GET /torneos/:torneoId/posiciones`
 Devuelve la tabla de posiciones.
@@ -288,6 +289,7 @@ Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
   - `PATCH` con `costoInscripcion: null` pasa a gratis y **vacía también el alias** (no hace falta mandarlo; mandarlo con valor da 400). `{ "costoInscripcion": null }` solo es un body válido.
   - Pasar de privado a público **vacía costo y alias** (igual que el link de invitación).
   - Se pueden cambiar aunque haya participantes, equipos o partidos jugados (no hay 409 por uso).
+  - **Dos `PATCH` en paralelo:** si mientras se editaba otro `PATCH` cambió la visibilidad, el costo o el alias, responde 409 ("El torneo cambió mientras lo editabas (visibilidad o inscripción): recargalo y volvé a intentar") en vez de pisarlo con los datos viejos. Un `PATCH` que no cambia la visibilidad conserva el link de invitación vigente (no revive uno reemplazado en paralelo).
   - Orden de errores: 401/403 de rol → 400 del DTO → 404 → 403 (no organizador ni SADMIN) → 409 (finalizado) → 400 de reglas (juntos con los de deporte y plantilla) → 409 de uso.
   - Respuesta (201 / 200): el torneo con `costoInscripcion` y `aliasTransferencia` (`null`/`null` si es gratis o público).
 
@@ -335,7 +337,7 @@ Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
       - Avisa con un `NOTICE` cuántos torneos tienen una plantilla de otro deporte. No los toca.
       - Carga por nombre Fútbol, Pádel, Básquet y Tenis, cada uno con Clásica (3/1) y Exacta (5/1). Los ids los genera la base. Volver a correrla no duplica, no reactiva lo dado de baja y no pisa puntos ni descripciones. Un deporte cargado con otro nombre (por ejemplo "Futbol" sin tilde) no se reconoce: queda junto a "Fútbol".
    - **El front queda roto hasta adaptarse:** los UUID hardcodeados no existen en una base nueva o recién sembrada, así que `POST /torneos` responde 400. Desplegar back y front juntos.
-   7. `database/migrations/2026-11-29-inscripcion-torneo.sql` (inscripción, sección 7). Correrla **antes del deploy** del back (el back nuevo selecciona las columnas). Agrega `torneos.costo_inscripcion` y `torneos.alias_transferencia` con sus cuatro `CHECK`; los torneos existentes quedan gratis (`NULL`). Es idempotente. **El front puede salir después:** los campos son nuevos y opcionales.
+   7. `database/migrations/2026-11-29-inscripcion-torneo.sql` (inscripción, sección 7). Correrla **antes del deploy** del back (el back nuevo selecciona las columnas). Agrega `torneos.costo_inscripcion` y `torneos.alias_transferencia` con sus cuatro `CHECK`; los torneos existentes quedan gratis (`NULL`). Es idempotente. **El front puede salir después:** los campos son nuevos y opcionales. **Rollback:** no volver al back anterior con las columnas puestas si hay torneos con costo (el back viejo no las conoce: pasar uno de esos a público choca con `torneos_inscripcion_privado_ck` y responde 500). Primero revertir la base con el bloque "Rollback" de la cabecera de la migración (borra costos y alias cargados) y después el back.
 3. Eliminar partido (`DELETE /torneos/:torneoId/partidos/:partidoId`): sin migración. El front puede desplegarse después.
 4. Variables de entorno nuevas:
    - `DB_STATEMENT_TIMEOUT_MS`: tiempo máximo por consulta. Default 5000.

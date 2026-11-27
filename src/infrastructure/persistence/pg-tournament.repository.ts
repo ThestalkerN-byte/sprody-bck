@@ -7,9 +7,11 @@ import {
 } from '../../domain/tournament/tournament.model.js';
 import {
   TournamentRepository,
+  type TournamentUpdateSnapshot,
   type TournamentUsage,
 } from '../../domain/tournament-join-request/tournament.repository.js';
 import {
+  CONCURRENT_EDIT_MESSAGE,
   PRIZE_LOCKED_MESSAGE,
   TournamentAlreadyFinishedError,
   TournamentFinishedError,
@@ -209,7 +211,7 @@ export class PgTournamentRepository extends TournamentRepository {
   async update(
     t: Tournament,
     rounds: { from: number; to: number } | null,
-    options: { templateChanged?: boolean } = {},
+    options: { templateChanged?: boolean; before?: TournamentUpdateSnapshot } = {},
   ): Promise<void> {
     await this.db.withTransaction(async (client) => {
       // FOR UPDATE choca con el FOR NO KEY UPDATE de lockTournament: la carga de resultados en
@@ -218,11 +220,38 @@ export class PgTournamentRepository extends TournamentRepository {
         puestos_con_premio: number;
         estado: string;
         plantilla_id: UUID | null;
-      }>('SELECT puestos_con_premio, estado, plantilla_id FROM torneos WHERE id = $1 FOR UPDATE', [
-        t.id,
-      ]);
+        visibilidad: Tournament['visibility'];
+        token_invitacion: string | null;
+        costo_inscripcion: number | null;
+        alias_transferencia: string | null;
+      }>(
+        `SELECT puestos_con_premio, estado, plantilla_id, visibilidad, token_invitacion,
+                costo_inscripcion, alias_transferencia
+         FROM torneos WHERE id = $1 FOR UPDATE`,
+        [t.id],
+      );
       // Un torneo finalizado es definitivo; se revalida bajo el lock.
       if (current.rows[0]?.estado === 'finalizado') throw new TournamentFinishedError();
+      // `t` sale de una lectura previa al lock y el UPDATE escribe la fila entera: si un PATCH en
+      // paralelo cambió visibilidad, costo o alias, escribir `t` lo pisaría (por ejemplo, volvería
+      // a privado y con alias un torneo recién pasado a público). Se responde 409.
+      const stored = current.rows[0];
+      const before = options.before;
+      if (
+        before &&
+        stored &&
+        (stored.visibilidad !== before.visibility ||
+          (stored.costo_inscripcion ?? null) !== before.entryFee ||
+          (stored.alias_transferencia ?? null) !== before.transferAlias)
+      ) {
+        throw new TournamentLockedError(CONCURRENT_EDIT_MESSAGE);
+      }
+      // El PATCH nunca genera el token: si no cambia la visibilidad, vale el de la base (un link
+      // regenerado en paralelo no se reemplaza por el viejo, que ya se había invalidado).
+      const invitationToken =
+        before && stored && t.visibility === before.visibility
+          ? stored.token_invitacion
+          : t.invitationToken;
       const prizeChanged =
         current.rows[0] !== undefined &&
         Number(current.rows[0].puestos_con_premio) !== t.prizePlaces;
@@ -289,7 +318,7 @@ export class PgTournamentRepository extends TournamentRepository {
           t.predictionDeadline,
           t.tieBreakCriterion,
           t.prizePlaces,
-          t.invitationToken,
+          invitationToken,
           t.description,
           templateId,
           t.entryFee,

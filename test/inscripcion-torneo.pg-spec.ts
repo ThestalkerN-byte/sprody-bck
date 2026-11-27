@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgTournamentRepository } from '../src/infrastructure/persistence/pg-tournament.repository.js';
 import { Tournament } from '../src/domain/tournament/tournament.js';
+import { TournamentLockedError } from '../src/application/tournaments/errors.js';
 import { PgTestDb } from './support/pg-test-db.js';
 
 /** Inscripción del torneo: costo y alias (openspec/changes/inscripcion-torneo). */
@@ -176,6 +177,32 @@ describe.skipIf(!url)('Inscripción del torneo contra Postgres', () => {
         null,
       );
       expect(await repo.findById(t.id)).toMatchObject({ visibility: 'publico', entryFee: null, transferAlias: null });
+    });
+
+    it('PATCH con una lectura vieja: 409 si cambió visibilidad o inscripción; conserva el link vigente', async () => {
+      const oldToken = `tok-${randomUUID()}`;
+      const read = tournament('privado', 5000, ALIAS, oldToken);
+      await repo.create(read);
+      const before = { visibility: read.visibility, entryFee: read.entryFee, transferAlias: read.transferAlias };
+      // A pasa el torneo a público (vacía costo, alias y link).
+      await repo.update(read.with({ visibility: 'publico', entryFee: null, transferAlias: null, invitationToken: null }), null, { before });
+      // B (leyó antes que A) cambia el nombre: escribiría privado + alias + link viejo.
+      await expect(repo.update(read.with({ name: 'Otro nombre' }), null, { before })).rejects.toBeInstanceOf(
+        TournamentLockedError,
+      );
+      expect(await repo.findById(read.id)).toMatchObject({
+        name: 'Copa inscripción', visibility: 'publico', entryFee: null, transferAlias: null, invitationToken: null,
+      });
+
+      // El link se regeneró en paralelo: un PATCH que no toca la visibilidad no revive el viejo.
+      const other = tournament('privado', 5000, ALIAS, oldToken);
+      await repo.create(other);
+      const newToken = `tok-${randomUUID()}`;
+      await repo.setInvitationToken(other.id, newToken);
+      await repo.update(other.with({ entryFee: 7000 }), null, {
+        before: { visibility: 'privado', entryFee: 5000, transferAlias: ALIAS },
+      });
+      expect(await repo.findById(other.id)).toMatchObject({ entryFee: 7000, invitationToken: newToken });
     });
 
     it('un público con costo no llega a la base: el CHECK lo frena', async () => {

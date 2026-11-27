@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -152,6 +153,10 @@ export class TorneosController {
 
   @Get()
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   // Endpoint anónimo y con consultas pesadas: limita a LISTADO_POR_MINUTO pedidos por IP.
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
@@ -167,6 +172,7 @@ export class TorneosController {
       'Costo y alias de inscripción: la tarjeta completa trae `costoInscripcion` y `aliasTransferencia` (null en un público o gratis); ' +
       'la reducida los suma solo si hay sesión (cualquier rol): sin sesión las dos claves no vienen (ausente = no se puede ver; null = gratis). ' +
       'Una `busqueda` vacía se ignora (mínimo 3 caracteres). Un token inválido o vencido, o un usuario que debe cambiar su contraseña, se trata como pedido anónimo. ' +
+      'Cache-Control: private, no-cache; Vary: Origin, Authorization, Cookie (la respuesta depende de la sesión). ' +
       `Máximo ${LISTADO_POR_MINUTO} pedidos por minuto por IP (429).`,
   })
   @ApiOkResponse({
@@ -465,6 +471,10 @@ export class TorneosController {
 
   @Get(':torneoId/posiciones')
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   // Ruta pública con agregación pesada: mismo límite por IP que el listado.
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({

@@ -128,7 +128,15 @@ export class UpdateTournament {
     await this.tournaments.update(
       updated,
       roundsChanged ? { from: tournament.roundCount, to: updated.roundCount } : null,
-      { templateChanged },
+      {
+        templateChanged,
+        // Bajo el lock se compara con la base: un PATCH en paralelo no se pisa con esta lectura.
+        before: {
+          visibility: tournament.visibility,
+          entryFee: tournament.entryFee,
+          transferAlias: tournament.transferAlias,
+        },
+      },
     );
     return updated;
   }

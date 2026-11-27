@@ -14,6 +14,19 @@
 --   2. CHECK: costo entre 1 y 999999999; alias con formato BCRA (6 a 20 letras, dígitos, punto o
 --      guion) o CBU/CVU de 22 dígitos; costo y alias juntos; solo en torneos privados.
 --   3. Comentarios de las columnas.
+--
+-- Rollback (a mano, con la API detenida; borra los costos y alias cargados): el back anterior no
+-- conoce estas columnas, y pasar a público un torneo con costo chocaría con
+-- torneos_inscripcion_privado_ck (500). Revertir la base ANTES de volver al back anterior:
+--   BEGIN;
+--   SET LOCAL lock_timeout = '10s';
+--   ALTER TABLE torneos DROP CONSTRAINT IF EXISTS torneos_inscripcion_privado_ck,
+--     DROP CONSTRAINT IF EXISTS torneos_inscripcion_completa_ck,
+--     DROP CONSTRAINT IF EXISTS torneos_alias_transferencia_ck,
+--     DROP CONSTRAINT IF EXISTS torneos_costo_inscripcion_ck,
+--     DROP COLUMN IF EXISTS alias_transferencia,
+--     DROP COLUMN IF EXISTS costo_inscripcion;
+--   COMMIT;
 
 BEGIN;
 

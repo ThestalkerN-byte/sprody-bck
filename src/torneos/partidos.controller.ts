@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseIntPipe,
@@ -155,6 +156,10 @@ export class PartidosController {
 
   @Get(':torneoId/equipos')
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Listar equipos del torneo',
@@ -278,6 +283,10 @@ export class PartidosController {
 
   @Get(':torneoId/partidos')
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Fixture por fecha',
