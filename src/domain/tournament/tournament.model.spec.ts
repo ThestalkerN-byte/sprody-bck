@@ -24,6 +24,8 @@ const row: TournamentModel = {
     token_invitacion: null,
     descripcion: "Torneo de verano",
     estado: "activo",
+    costo_inscripcion: null,
+    alias_transferencia: null,
     created_at: createdAt,
     updated_at: updatedAt,
 };
@@ -33,6 +35,19 @@ describe("TournamentModel", () => {
         const tournament = toTournament(row);
 
         expect(toTournamentModel(tournament, { createdAt, updatedAt })).toEqual(row);
+    });
+
+    it("mapea costo y alias de inscripción ida y vuelta; una fila sin las columnas queda gratis", () => {
+        const paid = { ...row, visibilidad: "privado" as const, costo_inscripcion: 5000, alias_transferencia: "torneo.sprody.mp" };
+        const tournament = toTournament(paid);
+
+        expect(tournament.entryFee).toBe(5000);
+        expect(tournament.transferAlias).toBe("torneo.sprody.mp");
+        expect(toTournamentModel(tournament, { createdAt, updatedAt })).toEqual(paid);
+        expect(tournament.with({ name: "Otra" })).toMatchObject({ entryFee: 5000, transferAlias: "torneo.sprody.mp" });
+
+        const { costo_inscripcion: _c, alias_transferencia: _a, ...legacy } = row;
+        expect(toTournament(legacy)).toMatchObject({ entryFee: null, transferAlias: null });
     });
 
     it("with devuelve una instancia nueva con los cambios y el resto intacto", () => {

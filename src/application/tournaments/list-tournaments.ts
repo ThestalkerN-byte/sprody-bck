@@ -29,6 +29,8 @@ export interface ListTournamentsQuery {
  * - Explorar (sin `onlyMine` ni `all`): públicos y privados; no requiere sesión. Un privado del
  *   que el usuario no es miembro se devuelve reducido (id, nombre, deporte, visibilidad,
  *   participantes): alcanza para pedir ingreso sin exponer organizador ni datos del grupo.
+ *   Con sesión (cualquier rol, d16) la tarjeta reducida suma costo y alias de inscripción para
+ *   poder transferir; sin sesión no los trae (d7/d11).
  * - `onlyMine`: requiere sesión; torneos del actor, completos.
  * - `all`: requiere sesión y rol SADMIN; todos los torneos completos (acceso total).
  * `onlyMine` y `all` son excluyentes (400).
@@ -95,6 +97,9 @@ function toListItem(
       sportName: card.sportName,
       visibility: card.visibility,
       participantCount: card.participantCount,
+      ...(actor
+        ? { payment: { entryFee: card.entryFee, transferAlias: card.transferAlias } }
+        : {}),
     },
   };
 }

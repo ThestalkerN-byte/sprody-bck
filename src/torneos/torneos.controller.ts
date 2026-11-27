@@ -116,6 +116,9 @@ export class TorneosController {
       'responden 400 en `plantillaId` con el mismo mensaje ("La plantilla no existe o no está disponible"); de otro deporte, 400 ' +
       '"La plantilla no corresponde al deporte del torneo". Los ids salen de GET /deportes y GET /plantillas?deporteId=. ' +
       'Por defecto el criterio de desempate es `puntos_aciertos_fecha` y los puestos con premio son 0. ' +
+      '`costoInscripcion` (entero de 1 a 999.999.999; null o ausente = gratis) y `aliasTransferencia` (alias de 6 a 20 letras, números, punto o guion, o CBU/CVU de 22 dígitos; ' +
+      'se recortan los extremos) son informativos, solo para torneos privados (400 "Solo para torneos privados") y van juntos ' +
+      '(400 en el que falte: "Es obligatorio si la inscripción tiene costo" / "Es obligatorio si se indica un alias de transferencia"). ' +
       'La respuesta no incluye el token de invitación: para un torneo privado se genera aparte.',
   })
   @ApiCreatedResponse({
@@ -140,6 +143,8 @@ export class TorneosController {
         tieBreakCriterion: dto.criterioDesempate,
         prizePlaces: dto.puestosConPremio,
         description: dto.descripcion ?? null,
+        entryFee: dto.costoInscripcion,
+        transferAlias: dto.aliasTransferencia,
       },
     );
     return toPublicTournament(tournament);
@@ -159,6 +164,8 @@ export class TorneosController {
       '`todos=true` requiere sesión y rol SADMIN (401/403). `soloMisTorneos` y `todos` juntos responden 400. ' +
       'Un privado del que el usuario no es miembro se devuelve reducido (id, nombre, deporte, visibilidad, participantes); con `todos=true` se devuelve completo. ' +
       'Si la plantilla del torneo es personalizada, `plantillaId` sale en null salvo para el organizador del torneo o un SADMIN (no se revela qué plantilla propia usa otro organizador). ' +
+      'Costo y alias de inscripción: la tarjeta completa trae `costoInscripcion` y `aliasTransferencia` (null en un público o gratis); ' +
+      'la reducida los suma solo si hay sesión (cualquier rol): sin sesión las dos claves no vienen (ausente = no se puede ver; null = gratis). ' +
       'Una `busqueda` vacía se ignora (mínimo 3 caracteres). Un token inválido o vencido, o un usuario que debe cambiar su contraseña, se trata como pedido anónimo. ' +
       `Máximo ${LISTADO_POR_MINUTO} pedidos por minuto por IP (429).`,
   })
@@ -251,7 +258,10 @@ export class TorneosController {
       '`plantillaId` cambia la plantilla y re-copia sus reglas, solo sin partidos jugados (409); la misma plantilla es un no-op y null deja el torneo sin plantilla. ' +
       'Vale la plantilla del dueño del torneo aunque edite un SADMIN; las reglas de validación son las del alta (400 en `plantillaId`). ' +
       'Si se cambia el deporte sin `plantillaId` y la plantilla actual es de otro deporte, responde 400 en `plantillaId`. ' +
-      'Al cambiar la visibilidad se invalida el link de invitación vigente.',
+      'Al cambiar la visibilidad se invalida el link de invitación vigente. ' +
+      '`costoInscripcion`/`aliasTransferencia` se validan sobre el estado final (lo actual más lo enviado): van juntos y solo en privados ' +
+      '(400 "Solo para torneos privados" en cada campo enviado con valor si el torneo es o queda público). `costoInscripcion: null` pasa a gratis y vacía el alias; ' +
+      'pasar a público vacía costo, alias y link. Se pueden cambiar aunque haya participantes o partidos jugados.',
   })
   @ApiParam({
     name: 'torneoId',
@@ -285,6 +295,8 @@ export class TorneosController {
         tieBreakCriterion: dto.criterioDesempate,
         prizePlaces: dto.puestosConPremio,
         description: dto.descripcion,
+        entryFee: dto.costoInscripcion,
+        transferAlias: dto.aliasTransferencia,
       },
     );
     return toPublicTournament(tournament);

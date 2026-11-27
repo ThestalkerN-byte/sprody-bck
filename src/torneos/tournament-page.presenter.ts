@@ -11,7 +11,10 @@ export type PublicTournamentCard = PublicTournament & {
   cantidadParticipantes: number;
 };
 
-/** Torneo privado visto por un no miembro: solo lo necesario para pedir ingreso. */
+/**
+ * Torneo privado visto por un no miembro: solo lo necesario para pedir ingreso. Costo y alias
+ * solo vienen si quien mira tiene sesión (clave ausente = no se puede ver; null = gratis).
+ */
 export interface RestrictedPublicTournamentCard {
   id: string;
   nombre: string;
@@ -19,6 +22,8 @@ export interface RestrictedPublicTournamentCard {
   deporteNombre: string;
   visibilidad: string;
   cantidadParticipantes: number;
+  costoInscripcion?: number | null;
+  aliasTransferencia?: string | null;
 }
 
 export interface PaginationMeta {
@@ -56,6 +61,8 @@ function toFullCard(card: TournamentCard): PublicTournamentCard {
     criterioDesempate: card.tieBreakCriterion,
     puestosConPremio: card.prizePlaces,
     estado: card.status,
+    costoInscripcion: card.entryFee,
+    aliasTransferencia: card.transferAlias,
     deporteNombre: card.sportName,
     cantidadParticipantes: card.participantCount,
   };
@@ -71,6 +78,12 @@ function toRestrictedCard(
     deporteNombre: card.sportName,
     visibilidad: card.visibility,
     cantidadParticipantes: card.participantCount,
+    ...(card.payment
+      ? {
+          costoInscripcion: card.payment.entryFee,
+          aliasTransferencia: card.payment.transferAlias,
+        }
+      : {}),
   };
 }
 

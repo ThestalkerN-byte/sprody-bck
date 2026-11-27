@@ -20,6 +20,8 @@ const card: TournamentCard = {
   tieBreakCriterion: 'puntos_aciertos_fecha',
   prizePlaces: 0,
   status: 'activo',
+  entryFee: 5000,
+  transferAlias: 'torneo.sprody.mp',
   sportName: 'Fútbol',
   participantCount: 4,
   viewerIsMember: true,
@@ -45,6 +47,8 @@ describe('toTournamentPage', () => {
       criterioDesempate: 'puntos_aciertos_fecha',
       puestosConPremio: 0,
       estado: 'activo',
+      costoInscripcion: 5000,
+      aliasTransferencia: 'torneo.sprody.mp',
       deporteNombre: 'Fútbol',
       cantidadParticipantes: 4,
     });
@@ -77,6 +81,32 @@ describe('toTournamentPage', () => {
       visibilidad: 'privado',
       cantidadParticipantes: 4,
     });
+  });
+
+  it('la tarjeta reducida suma costo y alias solo si viene `payment` (lector con sesión)', () => {
+    const restricted = {
+      id: card.id,
+      name: card.name,
+      sportId: card.sportId,
+      sportName: card.sportName,
+      visibility: card.visibility,
+      participantCount: card.participantCount,
+    };
+    const result = toTournamentPage({
+      items: [
+        { kind: 'restricted', card: { ...restricted, payment: { entryFee: 5000, transferAlias: 'torneo.sprody.mp' } } },
+        { kind: 'restricted', card: { ...restricted, payment: { entryFee: null, transferAlias: null } } },
+        { kind: 'restricted', card: restricted },
+      ],
+      total: 3,
+      page: 1,
+      limit: 12,
+    });
+    const keys = ['id', 'nombre', 'deporteId', 'deporteNombre', 'visibilidad', 'cantidadParticipantes'];
+    expect(Object.keys(result.data[0]).sort()).toEqual([...keys, 'costoInscripcion', 'aliasTransferencia'].sort());
+    expect(result.data[0]).toMatchObject({ costoInscripcion: 5000, aliasTransferencia: 'torneo.sprody.mp' });
+    expect(result.data[1]).toMatchObject({ costoInscripcion: null, aliasTransferencia: null });
+    expect(Object.keys(result.data[2]).sort()).toEqual([...keys].sort());
   });
 
   it('totalPages es 0 sin resultados', () => {
