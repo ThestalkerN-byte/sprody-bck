@@ -62,6 +62,7 @@ Devuelve la tabla de posiciones.
 | Método | Ruta | Quién | Qué hace |
 |---|---|---|---|
 | POST | `/torneos/:torneoId/equipos` | Gestores | Agrega un equipo al torneo. Body: `{ nombre }`. |
+| DELETE | `/torneos/:torneoId/equipos/:equipoId` | Gestores | Quita un equipo del torneo (204). Si juega algún partido: 409 `{ motivo: "equipo_con_partidos", partidos: N }`; hay que eliminar o editar esos partidos antes. Torneo finalizado: 409 `torneo_finalizado`. |
 | GET | `/torneos/:torneoId/equipos` | Gestores | Lista los equipos del torneo. Son los ids que se usan para crear partidos. |
 | POST | `/torneos/:torneoId/rondas/:numero/partidos` | Gestores | Crea un partido. Body: `{ localId, visitanteId, fecha? }`. Un equipo no puede jugar dos veces en la misma ronda (409). |
 | PATCH | `/torneos/:torneoId/partidos/:partidoId` | Gestores | Edita la fecha o los equipos. Solo se puede si el partido está pendiente y no tiene pronósticos; si no, 409. |
