@@ -32,7 +32,22 @@ Devuelve la grilla de torneos para "Explorar" y "Mis Torneos". Se puede llamar s
 | `todos` | `true` \| `false` | | Solo SADMIN: sin sesión da 401 y con otro rol da 403. Devuelve la tarjeta completa de todos los torneos. No se puede combinar con `soloMisTorneos` (400). |
 
 - Los torneos privados en los que no sos miembro se muestran como **tarjeta reducida**: `id`, `nombre`, `deporteId`, `deporteNombre`, `visibilidad` y `cantidadParticipantes`. Para entrar hay que pedir ingreso.
-- La tarjeta completa suma `descripcion`, `deporteNombre`, `cantidadParticipantes` y `estado`.
+- La tarjeta completa suma `descripcion`, `deporteNombre`, `cantidadParticipantes`, `estado`, `costoInscripcion` y `aliasTransferencia`.
+- **Costo y alias de inscripción** (ver sección 7): quién los ve.
+
+  | Lector | Público | Privado del que no es miembro | Privado del que es miembro |
+  |---|---|---|---|
+  | Sin sesión (o token inválido / vencido, o cambio de contraseña pendiente) | completa, `null`/`null` | reducida **sin** las dos claves | — |
+  | Con sesión, cualquier rol (JUGADOR, ADMIN, SUPERVISOR, SADMIN sin `todos`) | completa, `null`/`null` | reducida **con** `costoInscripcion` y `aliasTransferencia` | — |
+  | Organizador, supervisor o participante del torneo | completa | — | completa con los dos |
+  | SADMIN con `todos=true` | completa | completa | completa |
+
+  Clave **ausente** = no se puede ver; `null` = gratis. Ejemplo de tarjeta reducida con sesión:
+  ```json
+  { "id": "…", "nombre": "Copa Amigos", "deporteId": "…", "deporteNombre": "Fútbol",
+    "visibilidad": "privado", "cantidadParticipantes": 8,
+    "costoInscripcion": 5000, "aliasTransferencia": "torneo.sprody.mp" }
+  ```
 - Orden: del más nuevo al más viejo.
 - Límite: 60 pedidos por minuto por IP.
 
@@ -265,7 +280,34 @@ Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
   - nuevo campo `descripcion`, opcional, de hasta 500 caracteres; si viene vacío se guarda como `null`;
   - `nombre` y `descripcion` rechazan caracteres de control;
   - una vez que hay partidos jugados, no se pueden cambiar las reglas ni los premios (409).
-- **Respuestas de torneo:** incluyen `estado`, que puede ser `activo` o `finalizado`.
+- **`POST /torneos` y `PATCH /torneos/:torneoId`: inscripción (costo y alias de transferencia).** Informativa: no hay seguimiento de pagos.
+  - `costoInscripcion`: `number | null`, entero de **1 a 999.999.999** (pesos, sin centavos). `null` (o no enviarlo en el alta) = gratis. `0`, negativos, decimales y textos (`"5000"`) dan 400 ("Debe ser un entero" / "Debe ser entre 1 y 999.999.999").
+  - `aliasTransferencia`: `string | null`, máximo 22 caracteres, con la regex `^(?:[A-Za-z0-9.-]{6,20}|[0-9]{22})$`: alias BCRA de 6 a 20 letras ASCII (sin `ñ` ni tildes), números, punto o guion, **o** CBU/CVU de exactamente 22 dígitos (solo formato, sin dígito verificador). Se recortan los espacios de los extremos; `""` o solo espacios = `null`. Se guarda tal cual (no se pasa a minúsculas). Error: "Debe ser un alias (6 a 20 letras, números, punto o guion) o un CBU/CVU de 22 dígitos".
+  - **Van juntos**, sobre el estado final (lo actual más lo enviado): costo sin alias → 400 en `aliasTransferencia` ("Es obligatorio si la inscripción tiene costo"); alias sin costo → 400 en `costoInscripcion` ("Es obligatorio si se indica un alias de transferencia").
+  - **Solo privados:** si el torneo es (o queda, por el mismo `PATCH`) público, 400 "Solo para torneos privados" en cada campo enviado **con valor**. Mandar `null` en un público no es error.
+  - `PATCH` con `costoInscripcion: null` pasa a gratis y **vacía también el alias** (no hace falta mandarlo; mandarlo con valor da 400). `{ "costoInscripcion": null }` solo es un body válido.
+  - Pasar de privado a público **vacía costo y alias** (igual que el link de invitación).
+  - Se pueden cambiar aunque haya participantes, equipos o partidos jugados (no hay 409 por uso).
+  - Orden de errores: 401/403 de rol → 400 del DTO → 404 → 403 (no organizador ni SADMIN) → 409 (finalizado) → 400 de reglas (juntos con los de deporte y plantilla) → 409 de uso.
+  - Respuesta (201 / 200): el torneo con `costoInscripcion` y `aliasTransferencia` (`null`/`null` si es gratis o público).
+
+  | Estado actual | Body del `PATCH` | Resultado |
+  |---|---|---|
+  | privado, gratis | `{ costoInscripcion: 3000, aliasTransferencia: "a.b.c.d" }` | 200, con costo |
+  | privado, gratis | `{ costoInscripcion: 3000 }` | 400 `aliasTransferencia` |
+  | privado, gratis | `{ aliasTransferencia: "a.b.c.d" }` | 400 `costoInscripcion` |
+  | privado, 5000 | `{ costoInscripcion: 8000 }` | 200, alias igual |
+  | privado, 5000 | `{ aliasTransferencia: "nuevo.alias" }` | 200 |
+  | privado, 5000 | `{ costoInscripcion: null }` | 200, gratis, alias `null` |
+  | privado, 5000 | `{ aliasTransferencia: null }` | 400 `aliasTransferencia` |
+  | privado, 5000 | `{ costoInscripcion: null, aliasTransferencia: "x.y.z.w" }` | 400 `costoInscripcion` |
+  | privado, 5000 | `{ visibilidad: "publico" }` | 200, público, costo/alias/link `null` |
+  | privado, 5000 | `{ visibilidad: "publico", costoInscripcion: 5000 }` | 400 `costoInscripcion` "Solo para torneos privados" |
+  | privado, 5000 | `{ visibilidad: "publico", costoInscripcion: null }` (o `aliasTransferencia: null`) | 200, público y gratis |
+  | público | `{ costoInscripcion: 1000, aliasTransferencia: "a.b.c.d" }` | 400 en los dos |
+  | público | `{ visibilidad: "privado", costoInscripcion: 1000, aliasTransferencia: "a.b.c.d" }` | 200 |
+  | finalizado | cualquiera | 409 (después del 403) |
+- **Respuestas de torneo:** incluyen `estado`, que puede ser `activo` o `finalizado`, y `costoInscripcion`/`aliasTransferencia`.
 - **Supervisores (`GET`):** el email se devuelve solo a los gestores.
 - **Auth:** las contraseñas aceptan hasta 128 caracteres. Límites de pedidos por minuto:
 
@@ -293,6 +335,7 @@ Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
       - Avisa con un `NOTICE` cuántos torneos tienen una plantilla de otro deporte. No los toca.
       - Carga por nombre Fútbol, Pádel, Básquet y Tenis, cada uno con Clásica (3/1) y Exacta (5/1). Los ids los genera la base. Volver a correrla no duplica, no reactiva lo dado de baja y no pisa puntos ni descripciones. Un deporte cargado con otro nombre (por ejemplo "Futbol" sin tilde) no se reconoce: queda junto a "Fútbol".
    - **El front queda roto hasta adaptarse:** los UUID hardcodeados no existen en una base nueva o recién sembrada, así que `POST /torneos` responde 400. Desplegar back y front juntos.
+   7. `database/migrations/2026-11-29-inscripcion-torneo.sql` (inscripción, sección 7). Correrla **antes del deploy** del back (el back nuevo selecciona las columnas). Agrega `torneos.costo_inscripcion` y `torneos.alias_transferencia` con sus cuatro `CHECK`; los torneos existentes quedan gratis (`NULL`). Es idempotente. **El front puede salir después:** los campos son nuevos y opcionales.
 3. Eliminar partido (`DELETE /torneos/:torneoId/partidos/:partidoId`): sin migración. El front puede desplegarse después.
 4. Variables de entorno nuevas:
    - `DB_STATEMENT_TIMEOUT_MS`: tiempo máximo por consulta. Default 5000.
