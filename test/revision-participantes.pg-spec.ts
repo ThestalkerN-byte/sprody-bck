@@ -9,6 +9,7 @@ import {
 import { AddTournamentTeam } from '../src/application/tournaments/add-tournament-team.js';
 import { AssignSupervisor } from '../src/application/tournaments/assign-supervisor.js';
 import { CreateMatch } from '../src/application/tournaments/create-match.js';
+import { DeleteMatch } from '../src/application/tournaments/delete-match.js';
 import { FinishTournament } from '../src/application/tournaments/finish-tournament.js';
 import { GenerateInvitationLink } from '../src/application/tournaments/generate-invitation-link.js';
 import { JoinTournament } from '../src/application/tournaments/join-tournament.js';
@@ -169,6 +170,8 @@ describe.skipIf(!url)('Revisión de participantes contra Postgres', () => {
           date: null,
         } as never),
       UpdateMatch: () => new UpdateMatch(tournaments, supervisors, fixture).execute(org(), t, m, { date: null } as never),
+      DeleteMatch: () =>
+        new DeleteMatch(tournaments, supervisors, fixture, { record: () => undefined }).execute(org(), t, m, true),
       UpsertPrediction: () => upsert.execute(as(a), t, m, { home: 3, away: 3 }),
       UpsertPredictionsBulk: () =>
         new UpsertPredictionsBulk(tournaments, participants, predictions).execute(as(a), t, [
@@ -188,6 +191,9 @@ describe.skipIf(!url)('Revisión de participantes contra Postgres', () => {
     // El repositorio también rechaza bajo el lock, aunque se saltee el chequeo del caso de uso.
     await expect(supervisors.remove(t, sup)).rejects.toBeInstanceOf(TournamentFinishedError);
     await expect(tournaments.setInvitationToken(t, 'otro')).rejects.toBeInstanceOf(TournamentFinishedError);
+    await expect(
+      fixture.deleteMatch({ tournamentId: t, matchId: m, deletePredictions: true }, () => undefined),
+    ).rejects.toBeInstanceOf(TournamentFinishedError);
     await expect(
       requests.insert(new TournamentJoinRequest(randomUUID() as UUID, t, b, 'pendiente', new Date(), null, null)),
     ).rejects.toBeInstanceOf(TournamentFinishedError);

@@ -5,6 +5,19 @@ import { AppModule } from './../src/app.module.js';
 import { ConnectionManager } from './../src/infrastructure/database/connectionManager.js';
 import { TournamentRepository } from './../src/domain/tournament-join-request/tournament.repository.js';
 import { FixtureRepository } from './../src/domain/match/fixture.repository.js';
+import { TournamentSupervisorRepository } from './../src/domain/tournament-join-request/tournament-supervisor.repository.js';
+import { TokenIssuer } from './../src/domain/auth/token-issuer.js';
+import { UserRepository } from './../src/domain/auth/user.repository.js';
+import { RoleRepository } from './../src/domain/auth/role.repository.js';
+import { MatchDeletionAudit } from './../src/domain/match/match-deletion-audit.js';
+import { PartidosController } from './../src/torneos/partidos.controller.js';
+import { ROLES_KEY } from './../src/auth/roles.decorator.js';
+import {
+  MatchHasPredictionsError,
+  MatchNotEditableError,
+  MatchNotFoundError,
+  TournamentFinishedError,
+} from './../src/application/tournaments/errors.js';
 import { Tournament } from './../src/domain/tournament/tournament.js';
 import { TournamentErrorFilter } from './../src/torneos/tournament-error.filter.js';
 import { AuthErrorFilter } from './../src/auth/auth-error.filter.js';
@@ -16,10 +29,10 @@ const A = '44444444-4444-4444-8444-444444444444';
 const B = '55555555-5555-4555-8555-555555555555';
 const M = '33333333-3333-4333-8333-333333333333';
 
-function tournament(visibility: 'publico' | 'privado') {
+function tournament(visibility: 'publico' | 'privado', status: 'activo' | 'finalizado' = 'activo') {
   return new Tournament(
     T as never, U as never, U as never, null, 'Copa', 3, 'liga', visibility,
-    null, null, null, 'puntos_aciertos_fecha', 1, 'secreto',
+    null, null, null, 'puntos_aciertos_fecha', 1, 'secreto', null, status,
   );
 }
 
@@ -119,5 +132,168 @@ describe('Fixture y pronósticos (e2e)', () => {
       .post(`/torneos/${T}/rondas/1/partidos`)
       .send({ localId: A, visitanteId: B })
       .expect(401);
+  });
+});
+
+describe('DELETE /torneos/:torneoId/partidos/:partidoId (e2e)', () => {
+  let app: INestApplication;
+  const findById = vi.fn();
+  const deleteMatch = vi.fn();
+  const isSupervisorOf = vi.fn();
+  const record = vi.fn();
+  let roles: string[] = ['ADMIN'];
+  let userId = U;
+  const auth = { Authorization: 'Bearer x' };
+  const url = (query = '') => `/torneos/${T}/partidos/${M}${query}`;
+  const summary = {
+    match: {
+      id: M, round: 1, date: null, status: 'pendiente',
+      home: { id: A, name: 'A' }, away: { id: B, name: 'B' }, homeScore: null, awayScore: null,
+    },
+    deletedPredictions: 0,
+    updatedStandings: 0,
+  };
+
+  beforeEach(async () => {
+    roles = ['ADMIN'];
+    userId = U;
+    findById.mockReset().mockResolvedValue(tournament('publico'));
+    deleteMatch.mockReset().mockResolvedValue(summary);
+    isSupervisorOf.mockReset().mockResolvedValue(false);
+    record.mockReset();
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConnectionManager)
+      .useValue({ onModuleInit: async () => undefined, onModuleDestroy: async () => undefined })
+      .overrideProvider(TournamentRepository)
+      .useValue({ findById })
+      .overrideProvider(TournamentSupervisorRepository)
+      .useValue({ isSupervisorOf })
+      .overrideProvider(FixtureRepository)
+      .useValue({ deleteMatch })
+      .overrideProvider(MatchDeletionAudit)
+      .useValue({ record })
+      .overrideProvider(TokenIssuer)
+      .useValue({ verifyAccess: () => ({ sub: userId, passwordUpdatedAt: null }) })
+      .overrideProvider(UserRepository)
+      .useValue({
+        findById: async (id: string) => ({ id, active: true, passwordUpdatedAt: null, mustChangePassword: false }),
+      })
+      .overrideProvider(RoleRepository)
+      .useValue({ findNamesByUserId: async () => roles })
+      .compile();
+
+    app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+        exceptionFactory: validationExceptionFactory,
+      }),
+    );
+    app.useGlobalFilters(new AuthErrorFilter(), new TournamentErrorFilter());
+    await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('204 sin cuerpo; sin query borrarPronosticos = false; audita la baja', async () => {
+    const res = await request(app.getHttpServer()).delete(url()).set(auth).expect(204);
+    expect(res.text).toBe('');
+    expect(deleteMatch).toHaveBeenCalledWith(
+      { tournamentId: T, matchId: M, deletePredictions: false },
+      expect.any(Function),
+    );
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ matchId: M, actorId: U, deletedPredictions: 0 }));
+  });
+
+  it('borrarPronosticos=true y =false llegan como booleanos', async () => {
+    await request(app.getHttpServer()).delete(url('?borrarPronosticos=true')).set(auth).expect(204);
+    expect(deleteMatch.mock.calls[0][0].deletePredictions).toBe(true);
+    await request(app.getHttpServer()).delete(url('?borrarPronosticos=false')).set(auth).expect(204);
+    expect(deleteMatch.mock.calls[1][0].deletePredictions).toBe(false);
+  });
+
+  it('400: UUID inválido, borrarPronosticos que no es true/false y query desconocida', async () => {
+    await request(app.getHttpServer()).delete(`/torneos/x/partidos/${M}`).set(auth).expect(400);
+    await request(app.getHttpServer()).delete(`/torneos/${T}/partidos/x`).set(auth).expect(400);
+    await request(app.getHttpServer()).delete(url('?borrarPronosticos=si')).set(auth).expect(400);
+    await request(app.getHttpServer()).delete(url('?borrarPronosticos=1')).set(auth).expect(400);
+    await request(app.getHttpServer()).delete(url('?otra=1')).set(auth).expect(400);
+    expect(deleteMatch).not.toHaveBeenCalled();
+  });
+
+  it('401 sin sesión; 403 con rol JUGADOR; 403 si no gestiona ese torneo', async () => {
+    await request(app.getHttpServer()).delete(url()).expect(401);
+    roles = ['JUGADOR'];
+    await request(app.getHttpServer()).delete(url()).set(auth).expect(403);
+    roles = ['SUPERVISOR'];
+    userId = A;
+    const res = await request(app.getHttpServer()).delete(url()).set(auth).expect(403);
+    expect(res.body.message).toBe('No tenés permisos para gestionar este torneo');
+    expect(deleteMatch).not.toHaveBeenCalled();
+  });
+
+  it('supervisor de ese torneo: 204', async () => {
+    roles = ['SUPERVISOR'];
+    userId = A;
+    isSupervisorOf.mockResolvedValue(true);
+    await request(app.getHttpServer()).delete(url()).set(auth).expect(204);
+    expect(isSupervisorOf).toHaveBeenCalledWith(T, A);
+  });
+
+  it('404 si el torneo no existe o el partido no es del torneo', async () => {
+    findById.mockResolvedValueOnce(null);
+    const t = await request(app.getHttpServer()).delete(url()).set(auth).expect(404);
+    expect(t.body).toEqual({ statusCode: 404, message: 'El torneo no existe', error: 'Not Found' });
+    deleteMatch.mockRejectedValueOnce(new MatchNotFoundError());
+    const m = await request(app.getHttpServer()).delete(url()).set(auth).expect(404);
+    expect(m.body).toEqual({ statusCode: 404, message: 'El partido no existe en este torneo', error: 'Not Found' });
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('409 con motivo: con_pronosticos (y cantidad), partido_jugado, torneo_finalizado', async () => {
+    deleteMatch.mockRejectedValueOnce(new MatchHasPredictionsError(3));
+    const con = await request(app.getHttpServer()).delete(url()).set(auth).expect(409);
+    expect(con.body).toEqual({
+      statusCode: 409,
+      message: 'El partido tiene 3 pronósticos: para eliminarlo igual enviá borrarPronosticos=true',
+      error: 'Conflict',
+      motivo: 'con_pronosticos',
+      pronosticos: 3,
+    });
+    deleteMatch.mockRejectedValueOnce(
+      new MatchNotEditableError('No se puede eliminar un partido ya jugado', 'partido_jugado'),
+    );
+    const jugado = await request(app.getHttpServer()).delete(url()).set(auth).expect(409);
+    expect(jugado.body).toEqual({
+      statusCode: 409,
+      message: 'No se puede eliminar un partido ya jugado',
+      error: 'Conflict',
+      motivo: 'partido_jugado',
+    });
+    // Finalizado: pre-chequeo del caso de uso (y también si lo detecta el lock).
+    findById.mockResolvedValueOnce(tournament('publico', 'finalizado'));
+    const fin = await request(app.getHttpServer()).delete(url()).set(auth).expect(409);
+    expect(fin.body).toEqual({
+      statusCode: 409,
+      message: 'El torneo está finalizado y no admite cambios',
+      error: 'Conflict',
+      motivo: 'torneo_finalizado',
+    });
+    deleteMatch.mockRejectedValueOnce(new TournamentFinishedError());
+    const lock = await request(app.getHttpServer()).delete(url()).set(auth).expect(409);
+    expect(lock.body.motivo).toBe('torneo_finalizado');
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('declara 204, roles de gestor y el throttle de escrituras', () => {
+    const handler = PartidosController.prototype.eliminarPartido;
+    expect(Reflect.getMetadata('__httpCode__', handler)).toBe(204);
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual(['ADMIN', 'SUPERVISOR']);
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(30);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
   });
 });

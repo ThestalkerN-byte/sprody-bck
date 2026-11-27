@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   ParseUUIDPipe,
@@ -15,14 +17,17 @@ import { Throttle } from '@nestjs/throttler';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import type { UUID } from 'crypto';
 import { AddTournamentTeam } from '../application/tournaments/add-tournament-team.js';
 import { CreateMatch } from '../application/tournaments/create-match.js';
+import { DeleteMatch } from '../application/tournaments/delete-match.js';
 import { ListMatches } from '../application/tournaments/list-matches.js';
 import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
@@ -55,7 +60,7 @@ import {
   TeamResponseDto,
 } from './dto/fixture.response.dto.js';
 import { ListMatchesQueryDto } from './dto/list-matches.query.dto.js';
-import { CreateMatchDto, UpdateMatchDto } from './dto/match.dto.js';
+import { CreateMatchDto, DeleteMatchQueryDto, UpdateMatchDto } from './dto/match.dto.js';
 import { toMatchday, toPublicMatch, toPublicTeam } from './fixture.presenter.js';
 import { LISTADO_POR_MINUTO } from './torneos.controller.js';
 
@@ -93,6 +98,7 @@ export class PartidosController {
     private readonly upsertPredictionsBulk: UpsertPredictionsBulk,
     private readonly listMyPredictions: ListMyPredictions,
     private readonly recordResult: RecordMatchResult,
+    private readonly deleteMatch: DeleteMatch,
   ) {}
 
   @Post(':torneoId/equipos')
@@ -200,6 +206,45 @@ export class PartidosController {
       },
     );
     return toPublicMatch(match);
+  }
+
+  @Delete(':torneoId/partidos/:partidoId')
+  @HttpCode(204)
+  @Roles('ADMIN', 'SUPERVISOR')
+  @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Eliminar partido',
+    description:
+      'Elimina un partido pendiente del fixture y responde 204 sin cuerpo. La fecha (ronda) no se borra aunque quede vacía. ' +
+      'Solo el organizador, un supervisor de ese torneo o SADMIN (si no, 403). Un partido de otro torneo responde 404. ' +
+      'Si el partido tiene pronósticos responde 409 con `motivo: "con_pronosticos"` y `pronosticos` (la cantidad), salvo ' +
+      'con `borrarPronosticos=true`, que los borra y recalcula la tabla de posiciones en la misma transacción. ' +
+      'Un partido jugado no se puede eliminar (409, `motivo: "partido_jugado"`); un torneo finalizado tampoco ' +
+      '(409, `motivo: "torneo_finalizado"`). ' +
+      `Máximo ${ESCRITURAS_POR_MINUTO} escrituras por minuto por IP (429).`,
+  })
+  @ApiParam(TORNEO_PARAM)
+  @ApiParam(PARTIDO_PARAM)
+  @ApiQuery({
+    name: 'borrarPronosticos',
+    required: false,
+    type: Boolean,
+    description: 'true para confirmar que se borren los pronósticos del partido. Default false.',
+  })
+  @ApiNoContentResponse({ description: 'Partido eliminado' })
+  @ApiErrors(400, 401, 403, 404, 409, 429)
+  async eliminarPartido(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Param('partidoId', ParseUUIDPipe) partidoId: string,
+    @Query() query: DeleteMatchQueryDto,
+    @Req() request: AuthRequest,
+  ): Promise<void> {
+    await this.deleteMatch.execute(
+      actorOf(request),
+      torneoId as UUID,
+      partidoId as UUID,
+      query.borrarPronosticos === true,
+    );
   }
 
   @Get(':torneoId/partidos')
