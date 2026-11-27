@@ -58,8 +58,8 @@ export class RecordMatchResult {
   ): Promise<RecordedResult> {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
-    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
+    if (tournament.isFinished) throw new TournamentFinishedError();
     const summary = await this.results.record(
       { tournamentId: tournament.id, matchId, score, recordedBy: actor.userId },
       assertResultAllowed,

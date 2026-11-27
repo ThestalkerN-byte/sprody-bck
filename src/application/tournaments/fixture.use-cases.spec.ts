@@ -5,23 +5,33 @@ import { type FixtureMatch } from '../../domain/match/fixture.js';
 import { ValidationFailedError } from '../auth/errors.js';
 import { AddTournamentTeam } from './add-tournament-team.js';
 import { CreateMatch } from './create-match.js';
+import { assertMatchDeletable, DeleteMatch } from './delete-match.js';
 import {
+  MatchHasPredictionsError,
+  MatchNotEditableError,
+  MatchNotFoundError,
   NotAllowedToManageTournamentError,
   NotAllowedToViewTournamentError,
   RoundNotFoundError,
+  TournamentFinishedError,
   TournamentNotFoundError,
 } from './errors.js';
 import { ListMatches } from './list-matches.js';
 import { ListTournamentTeams } from './list-tournament-teams.js';
+import { RecordMatchResult } from './record-match-result.js';
 import { UpdateMatch } from './update-match.js';
 
 const id = () => randomUUID() as UUID;
 const organizer = id();
 
-function tournament(visibility: 'publico' | 'privado', deadline: Date | null = null): Tournament {
+function tournament(
+  visibility: 'publico' | 'privado',
+  deadline: Date | null = null,
+  status: 'activo' | 'finalizado' = 'activo',
+): Tournament {
   return new Tournament(
     id(), organizer, id(), null, 'Copa', 3, 'liga', visibility,
-    null, null, deadline, 'puntos_aciertos_fecha', 1, null,
+    null, null, deadline, 'puntos_aciertos_fecha', 1, null, null, status,
   );
 }
 
@@ -46,8 +56,10 @@ describe('fixture: casos de uso', () => {
     listTeams: vi.fn(),
     createMatch: vi.fn(),
     updateMatch: vi.fn(),
+    deleteMatch: vi.fn(),
     roundFixture: vi.fn(),
   };
+  const audit = { record: vi.fn() };
   const org = { userId: organizer, roles: ['ADMIN'] };
   const jugador = { userId: id(), roles: ['JUGADOR'] };
 
@@ -127,6 +139,29 @@ describe('fixture: casos de uso', () => {
       expect(fixture.createMatch).toHaveBeenCalledWith(expect.objectContaining({ tournamentId: t.id, round: 1 }));
     });
 
+    it('torneo finalizado: quien no gestiona recibe 403 (no se entera del estado); el gestor, 409', async () => {
+      const t = tournament('privado', null, 'finalizado');
+      tournaments.findById.mockResolvedValue(t);
+      const addTeam = new AddTournamentTeam(tournaments as never, supervisors as never, fixture as never);
+      const results = { record: vi.fn() };
+      const record = new RecordMatchResult(tournaments as never, supervisors as never, results as never);
+      const intruso = { userId: id(), roles: ['ADMIN'] };
+      const calls = [
+        (a: typeof org) => addTeam.execute(a, t.id, 'A'),
+        (a: typeof org) => create.execute(a, t.id, { round: 1, homeTeamId: id(), awayTeamId: id(), date: null }),
+        (a: typeof org) => update.execute(a, t.id, id(), { date: null }),
+        (a: typeof org) => record.execute(a, t.id, id(), { home: 1, away: 0 }),
+      ];
+      for (const call of calls) {
+        await expect(call(intruso)).rejects.toBeInstanceOf(NotAllowedToManageTournamentError);
+        await expect(call(org)).rejects.toBeInstanceOf(TournamentFinishedError);
+      }
+      expect(fixture.addTeam).not.toHaveBeenCalled();
+      expect(fixture.createMatch).not.toHaveBeenCalled();
+      expect(fixture.updateMatch).not.toHaveBeenCalled();
+      expect(results.record).not.toHaveBeenCalled();
+    });
+
     it('un jugador no puede crear partidos', async () => {
       tournaments.findById.mockResolvedValue(tournament('publico'));
       await expect(
@@ -181,6 +216,124 @@ describe('fixture: casos de uso', () => {
       expect(fixture.roundFixture).toHaveBeenCalledWith(t.id, null);
       expect(view.matches.map((m) => m.predictionsOpen)).toEqual([true, false, false]);
       expect(view.matches[0].predictionsCloseAt).toEqual(open.date);
+    });
+  });
+
+  describe('DeleteMatch', () => {
+    const useCase = new DeleteMatch(
+      tournaments as never,
+      supervisors as never,
+      fixture as never,
+      audit as never,
+    );
+    const summary = (over: Partial<FixtureMatch> = {}) => ({
+      match: match({ round: 3, ...over }),
+      deletedPredictions: 2,
+      updatedStandings: 1,
+    });
+
+    it('404 sin torneo; 403 si no gestiona, antes de mirar si está finalizado', async () => {
+      tournaments.findById.mockResolvedValue(null);
+      await expect(useCase.execute(org, id(), id(), false)).rejects.toBeInstanceOf(TournamentNotFoundError);
+      tournaments.findById.mockResolvedValue(tournament('publico', null, 'finalizado'));
+      await expect(useCase.execute(jugador, id(), id(), false)).rejects.toBeInstanceOf(
+        NotAllowedToManageTournamentError,
+      );
+      expect(fixture.deleteMatch).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('409 si el torneo está finalizado (pre-chequeo, sin tocar el repositorio)', async () => {
+      tournaments.findById.mockResolvedValue(tournament('publico', null, 'finalizado'));
+      await expect(useCase.execute(org, id(), id(), true)).rejects.toBeInstanceOf(TournamentFinishedError);
+      expect(fixture.deleteMatch).not.toHaveBeenCalled();
+    });
+
+    it('supervisor de ese torneo y SADMIN pueden; pasa el flag tal cual y la guardia', async () => {
+      const t = tournament('privado');
+      tournaments.findById.mockResolvedValue(t);
+      fixture.deleteMatch.mockResolvedValue(summary());
+      const m = id();
+      supervisors.isSupervisorOf.mockResolvedValue(true);
+      await useCase.execute({ userId: id(), roles: ['SUPERVISOR'] }, t.id, m, true);
+      expect(fixture.deleteMatch).toHaveBeenLastCalledWith(
+        { tournamentId: t.id, matchId: m, deletePredictions: true },
+        expect.any(Function),
+      );
+      supervisors.isSupervisorOf.mockResolvedValue(false);
+      await useCase.execute({ userId: id(), roles: ['SADMIN'] }, t.id, m, false);
+      expect(fixture.deleteMatch).toHaveBeenLastCalledWith(
+        { tournamentId: t.id, matchId: m, deletePredictions: false },
+        expect.any(Function),
+      );
+      // La guardia que recibe el repo aplica el flag del pedido (acá false).
+      const guard = fixture.deleteMatch.mock.calls[1][1];
+      expect(() => guard({ matchId: m, status: 'pendiente', predictions: 1 })).toThrow(MatchHasPredictionsError);
+    });
+
+    it('audita la baja con los datos del partido y sin datos personales', async () => {
+      const t = tournament('publico');
+      tournaments.findById.mockResolvedValue(t);
+      const s = summary();
+      fixture.deleteMatch.mockResolvedValue(s);
+      await useCase.execute(org, t.id, s.match.id, true);
+      expect(audit.record).toHaveBeenCalledWith({
+        tournamentId: t.id,
+        matchId: s.match.id,
+        round: 3,
+        homeTeamId: s.match.home.id,
+        awayTeamId: s.match.away.id,
+        status: 'pendiente',
+        date: s.match.date,
+        deletedPredictions: 2,
+        updatedStandings: 1,
+        actorId: org.userId,
+        at: expect.any(Date),
+      });
+      expect(JSON.stringify(audit.record.mock.calls[0][0])).not.toMatch(/@|email/i);
+    });
+
+    it('no audita si el repositorio rechaza; un fallo del log no rompe la baja', async () => {
+      const t = tournament('publico');
+      tournaments.findById.mockResolvedValue(t);
+      fixture.deleteMatch.mockRejectedValue(new MatchHasPredictionsError(3));
+      await expect(useCase.execute(org, t.id, id(), false)).rejects.toBeInstanceOf(MatchHasPredictionsError);
+      expect(audit.record).not.toHaveBeenCalled();
+      fixture.deleteMatch.mockResolvedValue(summary());
+      audit.record.mockImplementation(() => {
+        throw new Error('log caído');
+      });
+      await expect(useCase.execute(org, t.id, id(), false)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('assertMatchDeletable', () => {
+    const m = id();
+
+    it('inexistente: 404; jugado: 409 partido_jugado aun con el flag', () => {
+      expect(() => assertMatchDeletable(null, true)).toThrow(MatchNotFoundError);
+      for (const flag of [false, true]) {
+        try {
+          assertMatchDeletable({ matchId: m, status: 'jugado', predictions: 0 }, flag);
+          expect.unreachable();
+        } catch (error) {
+          expect(error).toBeInstanceOf(MatchNotEditableError);
+          expect((error as MatchNotEditableError).reason).toBe('partido_jugado');
+        }
+      }
+    });
+
+    it('pendiente: sin pronósticos pasa; con pronósticos exige el flag', () => {
+      expect(() => assertMatchDeletable({ matchId: m, status: 'pendiente', predictions: 0 }, false)).not.toThrow();
+      try {
+        assertMatchDeletable({ matchId: m, status: 'pendiente', predictions: 3 }, false);
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toBeInstanceOf(MatchHasPredictionsError);
+        expect((error as MatchHasPredictionsError).predictions).toBe(3);
+        expect((error as MatchHasPredictionsError).message).toMatch(/3 pronósticos/);
+      }
+      expect(() => assertMatchDeletable({ matchId: m, status: 'pendiente', predictions: 3 }, true)).not.toThrow();
     });
   });
 });

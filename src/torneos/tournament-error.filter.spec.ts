@@ -16,6 +16,7 @@ import {
   NotAllowedToManageTournamentError,
   TournamentNotFoundError,
   DuplicateTeamError,
+  MatchHasPredictionsError,
   MatchNotEditableError,
   MatchNotFoundError,
   NotAllowedToPredictForOthersError,
@@ -79,6 +80,7 @@ describe('TournamentErrorFilter', () => {
     [new MatchNotEditableError('no'), 409],
     [new PredictionClosedError(), 409],
     [new ResultNotAllowedError(), 409],
+    [new MatchHasPredictionsError(3), 409],
   ])('%s se traduce a %i', (error, expected) => {
     const { status, body } = run(error);
     expect(status).toBe(expected);
@@ -92,5 +94,34 @@ describe('TournamentErrorFilter', () => {
     const issues = [{ partidoId: 'p1', motivo: 'cerrado' as const }];
     expect(run(new PredictionClosedError(issues)).body).toMatchObject({ statusCode: 409, detalles: issues });
     expect(run(new MatchNotFoundError()).body).not.toHaveProperty('detalles');
+  });
+
+  it('409 con motivo: con_pronosticos (y la cantidad), partido_jugado y torneo_finalizado', () => {
+    expect(run(new MatchHasPredictionsError(3)).body).toEqual({
+      statusCode: 409,
+      message: 'El partido tiene 3 pronósticos: para eliminarlo igual enviá borrarPronosticos=true',
+      error: 'Conflict',
+      motivo: 'con_pronosticos',
+      pronosticos: 3,
+    });
+    expect(run(new MatchHasPredictionsError(1)).body.message).toMatch(/^El partido tiene 1 pronóstico:/);
+    expect(run(new MatchNotEditableError('No se puede eliminar un partido ya jugado', 'partido_jugado')).body).toEqual({
+      statusCode: 409,
+      message: 'No se puede eliminar un partido ya jugado',
+      error: 'Conflict',
+      motivo: 'partido_jugado',
+    });
+    expect(run(new TournamentFinishedError()).body).toEqual({
+      statusCode: 409,
+      message: 'El torneo está finalizado y no admite cambios',
+      error: 'Conflict',
+      motivo: 'torneo_finalizado',
+    });
+  });
+
+  it('los errores sin motivo no agregan la clave', () => {
+    expect(run(new MatchNotEditableError('no')).body).not.toHaveProperty('motivo');
+    expect(run(new DuplicateTeamError()).body).not.toHaveProperty('motivo');
+    expect(run(new MatchNotFoundError()).body).not.toHaveProperty('pronosticos');
   });
 });

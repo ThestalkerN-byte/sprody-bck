@@ -33,8 +33,8 @@ export class UpdateMatch {
   ): Promise<ScheduledMatch> {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
-    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
+    if (tournament.isFinished) throw new TournamentFinishedError();
     if (
       input.homeTeamId === undefined &&
       input.awayTeamId === undefined &&

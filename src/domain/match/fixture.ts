@@ -52,6 +52,32 @@ export interface UpdateMatchCommand {
   date?: Date | null;
 }
 
+/** Baja de un partido. `deletePredictions` = el gestor confirmó borrar sus pronósticos. */
+export interface DeleteMatchCommand {
+  tournamentId: UUID;
+  matchId: UUID;
+  deletePredictions: boolean;
+}
+
+/** Estado del partido leído bajo el lock del torneo, para decidir si se puede borrar. */
+export interface DeletableMatchSnapshot {
+  matchId: UUID;
+  status: MatchStatus;
+  /** Pronósticos del partido (de cualquier jugador, participe o no del torneo). */
+  predictions: number;
+}
+
+/** Valida dentro de la transacción si se puede borrar (lanza si no). `null` = no existe en el torneo. */
+export type DeleteGuard = (snapshot: DeletableMatchSnapshot | null) => void;
+
+export interface DeleteMatchSummary {
+  /** Foto del partido previa al borrado (para la auditoría). */
+  match: FixtureMatch;
+  deletedPredictions: number;
+  /** Filas de `posiciones` que cambiaron (totales o puesto). */
+  updatedStandings: number;
+}
+
 /**
  * La jornada que se muestra por defecto: la primera con partidos pendientes; si no hay,
  * la última con partidos; si no hay partidos, la primera.

@@ -1,6 +1,9 @@
 import { type UUID } from 'crypto';
 import {
   type CreateMatchCommand,
+  type DeleteGuard,
+  type DeleteMatchCommand,
+  type DeleteMatchSummary,
   type FixtureMatch,
   type RoundFixture,
   type TeamRef,
@@ -18,6 +21,12 @@ export abstract class FixtureRepository {
   abstract createMatch(command: CreateMatchCommand): Promise<FixtureMatch>;
   /** Solo partidos pendientes y sin pronósticos. */
   abstract updateMatch(command: UpdateMatchCommand): Promise<FixtureMatch>;
+  /**
+   * Borra el partido (sus pronósticos caen por CASCADE) en una transacción con el torneo
+   * bloqueado. La guardia decide con el estado leído bajo lock. Si se borraron pronósticos,
+   * recalcula `posiciones` (el primer pronóstico desempata). La ronda queda aunque se vacíe.
+   */
+  abstract deleteMatch(command: DeleteMatchCommand, guard: DeleteGuard): Promise<DeleteMatchSummary>;
   /** `round` null = jornada por defecto. Devuelve null si la jornada no existe. */
   abstract roundFixture(tournamentId: UUID, round: number | null): Promise<RoundFixture | null>;
 }

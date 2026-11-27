@@ -3,7 +3,7 @@ import { validate } from 'class-validator';
 import { describe, expect, it } from 'vitest';
 import { CreateTeamDto } from './create-team.dto.js';
 import { ListMatchesQueryDto } from './list-matches.query.dto.js';
-import { CreateMatchDto, UpdateMatchDto } from './match.dto.js';
+import { CreateMatchDto, DeleteMatchQueryDto, UpdateMatchDto } from './match.dto.js';
 
 const U = '44444444-4444-4444-8444-444444444444';
 
@@ -38,6 +38,15 @@ describe('DTOs de fixture', () => {
     expect((await errorsOf(ListMatchesQueryDto, { jornada: '2' })).dto.jornada).toBe(2);
     for (const jornada of ['0', '101', '1.5', 'abc']) {
       expect((await errorsOf(ListMatchesQueryDto, { jornada })).errors).toEqual(['jornada']);
+    }
+  });
+
+  it('DeleteMatchQueryDto: borrarPronosticos solo true/false ("false" no se vuelve true)', async () => {
+    expect((await errorsOf(DeleteMatchQueryDto, {})).dto.borrarPronosticos).toBeUndefined();
+    expect((await errorsOf(DeleteMatchQueryDto, { borrarPronosticos: 'true' })).dto.borrarPronosticos).toBe(true);
+    expect((await errorsOf(DeleteMatchQueryDto, { borrarPronosticos: 'false' })).dto.borrarPronosticos).toBe(false);
+    for (const borrarPronosticos of ['si', '1', '', 'TRUE']) {
+      expect((await errorsOf(DeleteMatchQueryDto, { borrarPronosticos })).errors).toEqual(['borrarPronosticos']);
     }
   });
 });

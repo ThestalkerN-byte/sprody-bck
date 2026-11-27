@@ -3,6 +3,9 @@ import { type UUID } from 'crypto';
 import {
   defaultRound,
   type CreateMatchCommand,
+  type DeleteGuard,
+  type DeleteMatchCommand,
+  type DeleteMatchSummary,
   type FixtureMatch,
   type RoundFixture,
   type RoundSummary,
@@ -23,6 +26,7 @@ import {
 import { throwIfErrors } from '../../application/auth/validation.js';
 import { ConnectionManager } from '../database/connectionManager.js';
 import { isUniqueViolation } from './pg-errors.js';
+import { recalcPlaces, recalcTotals } from './standings-writer.js';
 import { lockTournament, type Queryable } from './tournament-lock.js';
 
 /** Un partido por id, siempre acotado al torneo ($1): un partido de otro torneo no aparece. */
@@ -70,6 +74,17 @@ const TEAM_BUSY_IN_ROUND_SQL = `
     AND ($3::uuid IS NULL OR id <> $3)
     AND (torneo_equipo_local_id = ANY($2::uuid[]) OR torneo_equipo_visitante_id = ANY($2::uuid[]))
   LIMIT 1`;
+
+/** Partido del torneo ($1) bloqueado para borrarlo, con la cantidad de pronósticos. */
+const LOCK_MATCH_FOR_DELETE_SQL = `
+  SELECT p.id, p.estado,
+         (SELECT count(*)::int FROM pronosticos pr WHERE pr.partido_id = p.id) AS pronosticos
+  FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+  WHERE r.torneo_id = $1 AND p.id = $2
+  FOR UPDATE OF p`;
+
+/** Los pronósticos caen por `pronosticos_partido_id_fk ON DELETE CASCADE`; la ronda queda. */
+const DELETE_MATCH_SQL = 'DELETE FROM partidos WHERE id = $1';
 
 interface MatchRow {
   id: UUID;
@@ -231,6 +246,41 @@ export class PgFixtureRepository extends FixtureRepository {
       const match = await findFixtureMatch(client, tournamentId, matchId);
       if (!match) throw new MatchNotFoundError();
       return match;
+    });
+  }
+
+  async deleteMatch(command: DeleteMatchCommand, guard: DeleteGuard): Promise<DeleteMatchSummary> {
+    const { tournamentId, matchId } = command;
+    return this.db.withTransaction(async (client) => {
+      // 1) Mutex del torneo (rechaza finalizado): serializa contra pronósticos y resultados.
+      if (!(await lockTournament(client, tournamentId))) throw new TournamentNotFoundError();
+      // 2) Partido del torneo bloqueado, con sus pronósticos contados bajo el lock.
+      const locked = await client.query<{ id: UUID; estado: MatchStatus; pronosticos: number }>(
+        LOCK_MATCH_FOR_DELETE_SQL,
+        [tournamentId, matchId],
+      );
+      const row = locked.rows[0];
+      guard(
+        row
+          ? { matchId: row.id, status: row.estado, predictions: Number(row.pronosticos) }
+          : null,
+      );
+      if (!row) throw new MatchNotFoundError();
+
+      // 3) Foto previa para la auditoría, y baja.
+      const match = await findFixtureMatch(client, tournamentId, matchId);
+      if (!match) throw new MatchNotFoundError();
+      await client.query(DELETE_MATCH_SQL, [matchId]);
+
+      // 4) Sin pronósticos no cambia nada de lo que suma o desempata: no se toca `posiciones`.
+      const deletedPredictions = Number(row.pronosticos);
+      let updatedStandings = 0;
+      if (deletedPredictions > 0) {
+        const totals = await recalcTotals(client, tournamentId);
+        const places = totals.length > 0 ? await recalcPlaces(client, tournamentId) : [];
+        updatedStandings = new Set([...totals, ...places]).size;
+      }
+      return { match, deletedPredictions, updatedStandings };
     });
   }
 

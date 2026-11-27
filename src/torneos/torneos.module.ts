@@ -45,6 +45,9 @@ import { AddTournamentTeam } from '../application/tournaments/add-tournament-tea
 import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
 import { CreateMatch } from '../application/tournaments/create-match.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
+import { DeleteMatch } from '../application/tournaments/delete-match.js';
+import { MatchDeletionAudit } from '../domain/match/match-deletion-audit.js';
+import { LogMatchDeletionAudit } from '../infrastructure/logging/log-match-deletion.audit.js';
 import { ListMatches } from '../application/tournaments/list-matches.js';
 import { PredictionRepository } from '../domain/prediction/prediction.repository.js';
 import { MatchResultRepository } from '../domain/match/match-result.repository.js';
@@ -95,6 +98,7 @@ import { RecordMatchResult } from '../application/tournaments/record-match-resul
       inject: [TournamentRepository],
     },
     { provide: FixtureRepository, useClass: PgFixtureRepository },
+    { provide: MatchDeletionAudit, useClass: LogMatchDeletionAudit },
     { provide: PredictionRepository, useClass: PgPredictionRepository },
     { provide: MatchResultRepository, useClass: PgMatchResultRepository },
     {
@@ -165,6 +169,21 @@ import { RecordMatchResult } from '../application/tournaments/record-match-resul
         f: FixtureRepository,
       ) => new UpdateMatch(t, s, f),
       inject: [TournamentRepository, TournamentSupervisorRepository, FixtureRepository],
+    },
+    {
+      provide: DeleteMatch,
+      useFactory: (
+        t: TournamentRepository,
+        s: TournamentSupervisorRepository,
+        f: FixtureRepository,
+        a: MatchDeletionAudit,
+      ) => new DeleteMatch(t, s, f, a),
+      inject: [
+        TournamentRepository,
+        TournamentSupervisorRepository,
+        FixtureRepository,
+        MatchDeletionAudit,
+      ],
     },
     {
       provide: ListTournamentTeams,
