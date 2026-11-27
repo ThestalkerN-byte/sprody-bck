@@ -11,7 +11,7 @@ Este documento resume los endpoints agregados y lo que hay que hacer para desple
 - `401`: hace falta sesión.
 - `403`: no tenés permiso.
 - `404`: el torneo, el partido o el participante no existe. Un partido de otro torneo también da 404.
-- `409`: el estado no lo permite, por ejemplo un torneo finalizado o un plazo vencido.
+- `409`: el estado no lo permite, por ejemplo un torneo finalizado o un plazo vencido. Algunos 409 traen además `motivo` para que el front los distinga sin comparar el texto: `torneo_finalizado` (todo 409 de torneo finalizado), y en `DELETE .../partidos/:partidoId` también `partido_jugado` y `con_pronosticos` (este último con `pronosticos: N`).
 - `429`: se superó el límite de pedidos.
 
 ---
@@ -66,6 +66,10 @@ Devuelve la tabla de posiciones.
 | POST | `/torneos/:torneoId/rondas/:numero/partidos` | Gestores | Crea un partido. Body: `{ localId, visitanteId, fecha? }`. Un equipo no puede jugar dos veces en la misma ronda (409). |
 | PATCH | `/torneos/:torneoId/partidos/:partidoId` | Gestores | Edita la fecha o los equipos. Solo se puede si el partido está pendiente y no tiene pronósticos; si no, 409. |
 | GET | `/torneos/:torneoId/partidos?jornada=N` | Los mismos que pueden ver las posiciones | Devuelve todos los partidos de la jornada. `meta` trae `jornada`, `totalJornadas` y `jornadas[]` para armar el selector ◀ Fecha N ▶. Sin `jornada` devuelve la primera fecha con partidos pendientes. |
+| DELETE | `/torneos/:torneoId/partidos/:partidoId?borrarPronosticos=` | Gestores | Elimina un partido pendiente. Con pronósticos responde 409 (`motivo: "con_pronosticos"`, `pronosticos: N`) salvo `borrarPronosticos=true`, que los borra y recalcula posiciones. Jugado (`partido_jugado`) o torneo finalizado (`torneo_finalizado`): 409. 204 sin cuerpo. |
+
+- La fecha no se borra aunque quede sin partidos: `meta.jornadas` la sigue listando con `partidos: 0` y se le pueden volver a agregar partidos.
+- Cada eliminación queda en el log del servidor como una línea JSON `partido_eliminado` (torneo, partido, fecha, equipos, pronósticos borrados, quién y cuándo).
 
 ### Pronósticos
 
@@ -288,7 +292,8 @@ Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
       - Avisa con un `NOTICE` cuántos torneos tienen una plantilla de otro deporte. No los toca.
       - Carga por nombre Fútbol, Pádel, Básquet y Tenis, cada uno con Clásica (3/1) y Exacta (5/1). Los ids los genera la base. Volver a correrla no duplica, no reactiva lo dado de baja y no pisa puntos ni descripciones. Un deporte cargado con otro nombre (por ejemplo "Futbol" sin tilde) no se reconoce: queda junto a "Fútbol".
    - **El front queda roto hasta adaptarse:** los UUID hardcodeados no existen en una base nueva o recién sembrada, así que `POST /torneos` responde 400. Desplegar back y front juntos.
-3. Variables de entorno nuevas:
+3. Eliminar partido (`DELETE /torneos/:torneoId/partidos/:partidoId`): sin migración. El front puede desplegarse después.
+4. Variables de entorno nuevas:
    - `DB_STATEMENT_TIMEOUT_MS`: tiempo máximo por consulta. Default 5000.
    - `TRUST_PROXY`: cantidad de saltos o IPs del proxy. Si no hay proxy, dejarla vacía. **No acepta `true`.**
 
