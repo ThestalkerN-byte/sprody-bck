@@ -14,6 +14,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import {
+  EntryFeeFields,
   CRITERIOS_DESEMPATE,
   FORMATOS,
   VISIBILIDADES,
@@ -24,8 +25,11 @@ import {
   trimString,
 } from './create-tournament.dto.js';
 
-/** PATCH parcial: todo opcional; `ciudad`, `complejo`, `descripcion` y `fechaLimitePronosticos` aceptan null. */
-export class UpdateTournamentDto {
+/**
+ * PATCH parcial: todo opcional; `ciudad`, `complejo`, `descripcion`, `fechaLimitePronosticos`,
+ * `plantillaId` y `costoInscripcion`/`aliasTransferencia` aceptan null.
+ */
+export class UpdateTournamentDto extends EntryFeeFields {
   /** Nombre del torneo (se recorta; máximo 150 caracteres). */
   @ApiPropertyOptional({ maxLength: 150, example: 'Copa Sprody 2026' })
   @ValidateIf((_, value) => value !== undefined)

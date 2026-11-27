@@ -232,6 +232,8 @@ CREATE TABLE torneos (
   token_invitacion varchar(128),
   descripcion varchar(500),
   estado varchar(20) NOT NULL DEFAULT 'activo',
+  costo_inscripcion integer,
+  alias_transferencia varchar(22),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT torneos_organizador_id_fk FOREIGN KEY (organizador_id) REFERENCES usuarios (id) ON DELETE RESTRICT,
@@ -245,13 +247,19 @@ CREATE TABLE torneos (
   CONSTRAINT torneos_puestos_con_premio_ck CHECK (puestos_con_premio >= 0),
   CONSTRAINT torneos_token_invitacion_uk UNIQUE (token_invitacion),
   CONSTRAINT torneos_token_visibilidad_ck CHECK (visibilidad <> 'publico' OR token_invitacion IS NULL),
-  CONSTRAINT torneos_estado_ck CHECK (estado IN ('activo', 'finalizado'))
+  CONSTRAINT torneos_estado_ck CHECK (estado IN ('activo', 'finalizado')),
+  CONSTRAINT torneos_costo_inscripcion_ck CHECK (costo_inscripcion IS NULL OR costo_inscripcion BETWEEN 1 AND 999999999),
+  CONSTRAINT torneos_alias_transferencia_ck CHECK (alias_transferencia IS NULL OR alias_transferencia ~ '^([A-Za-z0-9.-]{6,20}|[0-9]{22})$'),
+  CONSTRAINT torneos_inscripcion_completa_ck CHECK ((costo_inscripcion IS NULL) = (alias_transferencia IS NULL)),
+  CONSTRAINT torneos_inscripcion_privado_ck CHECK (visibilidad = 'privado' OR costo_inscripcion IS NULL)
 );
 
 COMMENT ON TABLE torneos IS 'Torneo creado por un organizador. cantidad_rondas fija cuantas rondas se generan al darlo de alta.';
 COMMENT ON COLUMN torneos.fecha_limite_pronosticos IS 'Si queda vacia, la aplicacion usa la fecha limite por defecto.';
 COMMENT ON COLUMN torneos.criterio_desempate IS 'puntos_aciertos_fecha: mas puntos, despues mas aciertos exactos, despues el pronostico cargado antes.';
 COMMENT ON COLUMN torneos.token_invitacion IS 'Link de invitacion de un torneo privado. En un torneo publico queda vacio.';
+COMMENT ON COLUMN torneos.costo_inscripcion IS 'Costo de inscripcion en pesos enteros. NULL = gratis; solo torneos privados; informativo, sin seguimiento de pagos.';
+COMMENT ON COLUMN torneos.alias_transferencia IS 'Alias BCRA o CBU/CVU para transferir la inscripcion. NULL = gratis; solo torneos privados; informativo, sin seguimiento de pagos.';
 
 CREATE INDEX torneos_organizador_id_idx ON torneos (organizador_id);
 CREATE INDEX torneos_deporte_id_idx ON torneos (deporte_id);

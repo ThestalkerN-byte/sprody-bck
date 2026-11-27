@@ -26,7 +26,8 @@ export class TournamentPageMetaResponseDto extends PaginationMetaResponseDto {}
 
 /**
  * Torneo privado visto por alguien que no es miembro: solo lo necesario para pedir ingreso.
- * No incluye organizador, descripción, ciudad, complejo ni plantilla.
+ * No incluye organizador, descripción, ciudad, complejo ni plantilla. Costo y alias de
+ * inscripción solo vienen si quien mira tiene sesión.
  */
 export class RestrictedTournamentCardResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -46,6 +47,14 @@ export class RestrictedTournamentCardResponseDto {
 
   @ApiProperty({ example: 8 })
   cantidadParticipantes!: number;
+
+  /** Solo con sesión: costo de inscripción en pesos; null = gratis. Sin sesión la clave no viene. */
+  @ApiProperty({ type: Number, nullable: true, required: false, example: 5000 })
+  costoInscripcion?: number | null;
+
+  /** Solo con sesión: alias o CBU/CVU para transferir; null si es gratis. Sin sesión no viene. */
+  @ApiProperty({ type: String, nullable: true, required: false, example: 'torneo.sprody.mp' })
+  aliasTransferencia?: string | null;
 }
 
 @ApiExtraModels(TournamentCardResponseDto, RestrictedTournamentCardResponseDto)

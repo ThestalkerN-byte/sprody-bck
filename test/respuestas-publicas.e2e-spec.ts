@@ -23,6 +23,8 @@ const A = '44444444-4444-4444-8444-444444444444';
 const B = '55555555-5555-4555-8555-555555555555';
 const M = '33333333-3333-4333-8333-333333333333';
 const LEAK = { email: 'filtrado@example.com', organizerEmail: 'org@example.com' };
+/** Alias de un privado con costo: un anónimo no lo puede ver (inscripcion-torneo, d7/d11). */
+const ALIAS_LEAK = 'alias.contaminante';
 
 function tournament() {
   const t = new Tournament(
@@ -46,10 +48,19 @@ describe('Respuestas públicas sin emails (e2e)', () => {
             roundCount: 3, format: 'liga', visibility: 'publico', city: null, venue: null,
             predictionDeadline: null, tieBreakCriterion: 'puntos_aciertos_fecha', prizePlaces: 0,
             sportName: 'Fútbol', participantCount: 2, viewerIsMember: false, status: 'activo',
+            entryFee: null, transferAlias: null,
+            ...LEAK,
+          },
+          {
+            id: M, organizerId: U, sportId: B, templateId: null, name: 'Privado', description: 'Desc',
+            roundCount: 3, format: 'liga', visibility: 'privado', city: null, venue: null,
+            predictionDeadline: null, tieBreakCriterion: 'puntos_aciertos_fecha', prizePlaces: 0,
+            sportName: 'Fútbol', participantCount: 2, viewerIsMember: false, status: 'activo',
+            entryFee: 5000, transferAlias: ALIAS_LEAK,
             ...LEAK,
           },
         ],
-        total: 1, page: 1, limit: 12,
+        total: 2, page: 1, limit: 12,
       }),
     };
     const standings = {
@@ -116,5 +127,6 @@ describe('Respuestas públicas sin emails (e2e)', () => {
     expect(body.length).toBeGreaterThan(2);
     expect(body).not.toContain('@');
     expect(body).not.toContain('secreto');
+    expect(body).not.toContain(ALIAS_LEAK);
   });
 });

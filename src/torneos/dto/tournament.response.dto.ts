@@ -87,4 +87,12 @@ export class TournamentResponseDto {
   /** Estado: 'activo' o 'finalizado'. Un torneo finalizado no admite más cambios (es definitivo). */
   @ApiProperty({ enum: ['activo', 'finalizado'], example: 'activo' })
   estado!: string;
+
+  /** Costo de inscripción en pesos enteros; null = gratis (siempre null en un torneo público). */
+  @ApiProperty({ type: Number, nullable: true, example: 5000 })
+  costoInscripcion!: number | null;
+
+  /** Alias BCRA o CBU/CVU para transferir la inscripción; null si es gratis. */
+  @ApiProperty({ type: String, nullable: true, example: 'torneo.sprody.mp' })
+  aliasTransferencia!: string | null;
 }

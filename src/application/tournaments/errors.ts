@@ -69,6 +69,10 @@ export class InvitationLinkNotFoundError extends TournamentApplicationError {
 export const PRIZE_LOCKED_MESSAGE =
   'No se pueden cambiar los puestos con premio: el torneo ya tiene partidos jugados';
 
+/** 409 de un PATCH que perdió la carrera contra otro cambio de visibilidad o inscripción. */
+export const CONCURRENT_EDIT_MESSAGE =
+  'El torneo cambió mientras lo editabas (visibilidad o inscripción): recargalo y volvé a intentar';
+
 export class TournamentLockedError extends TournamentApplicationError {
   constructor(message: string) {
     super(message);

@@ -17,6 +17,7 @@ const row = {
   criterio_desempate: 'puntos_aciertos_fecha', puestos_con_premio: 0, token_invitacion: null,
   descripcion: 'Verano', created_at: AT, updated_at: AT, deporte_nombre: 'Fútbol', cantidad_participantes: '7',
   es_miembro: false, total: '13', plantilla_personalizada: true,
+  costo_inscripcion: 5000, alias_transferencia: 'torneo.sprody.mp',
 };
 
 describe('containsPattern', () => {
@@ -52,7 +53,10 @@ describe('PgTournamentRepository.search', () => {
       description: 'Verano',
       viewerIsMember: false,
       templateIsCustom: true,
+      entryFee: 5000,
+      transferAlias: 'torneo.sprody.mp',
     });
+    expect(sql).toContain('t.costo_inscripcion, t.alias_transferencia');
     expect(sql).toMatch(/pp\.organizador_id IS NOT NULL\) AS plantilla_personalizada/);
     expect(page.items[0]).not.toHaveProperty('invitationToken');
   });

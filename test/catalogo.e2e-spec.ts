@@ -232,9 +232,11 @@ describe('Catálogo de deportes y plantillas (e2e)', () => {
       const ok = await request(app.getHttpServer())
         .patch(`/torneos/${TORNEO}`).set(as(ANA)).send({ plantillaId: DE_ANA }).expect(200);
       expect(ok.body.plantillaId).toBe(DE_ANA);
-      expect(update).toHaveBeenCalledWith(expect.objectContaining({ templateId: DE_ANA }), null, {
-        templateChanged: true,
-      });
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ templateId: DE_ANA }),
+        null,
+        expect.objectContaining({ templateChanged: true }),
+      );
     });
 
     it('d26: un SADMIN que edita el torneo de Ana usa la de Ana, no la de otro ADMIN', async () => {

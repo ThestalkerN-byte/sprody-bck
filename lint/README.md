@@ -97,6 +97,15 @@ Las rutas `@OptionalAuth()` cuentan como con sesión: su respuesta también camb
 
 **Limitación:** solo ve `@Header` con texto literal. No ve headers puestos a mano con `res.setHeader` ni en un interceptor.
 
+## `sprody/optional-auth-cache-control`
+**Qué marca:** en un controller, un `@Get` con `@OptionalAuth()` (en el método o en la clase, y sin `@Public()`) que no declara `@Header('Cache-Control', ...)`.
+
+**Qué previene:** que la respuesta de una sesión se reuse para otra o para un anónimo. Salió de la revisión de inscripción del torneo: `GET /torneos` responde distinto según quién mira (con sesión, la tarjeta reducida de un privado trae `costoInscripcion` y `aliasTransferencia`; sin sesión esas claves no vienen) y no mandaba `Cache-Control` ni `Vary`. Un proxy o CDN configurado para cachear, o el propio navegador, podía servirle a un anónimo la respuesta de un usuario logueado (las cookies de sesión no impiden guardar la respuesta). `session-cache-control` no lo veía porque solo revisa el valor cuando el header existe.
+
+**Cómo cumplirla:** `@Header('Cache-Control', 'private, no-cache')` + `@Header('Vary', 'Origin, Authorization, Cookie')` (o `'no-store'`). El valor y el `Vary` los valida `session-cache-control`.
+
+**Limitación:** igual que `session-cache-control`, solo ve `@Header` con texto literal; no ve headers puestos con `res.setHeader` o en un interceptor. No mira rutas con sesión obligatoria: con `Authorization` un caché compartido no guarda la respuesta salvo que diga `public`.
+
 ## `sprody/permission-before-state`
 **Qué marca:** en `src/application/` (salvo specs), un método o función que lee `<algo>.isFinished` antes de llamar a `assertCanManage` o `assertIsOrganizer`.
 

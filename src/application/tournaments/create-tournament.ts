@@ -7,7 +7,12 @@ import { Tournament } from '../../domain/tournament/tournament.js';
 import { throwIfErrors } from '../auth/validation.js';
 import { NotAllowedToCreateTournamentError } from './errors.js';
 import { chosenTemplateError } from './template-check.js';
-import { fieldErrors, type TournamentFields } from './tournament-fields.js';
+import {
+  entryFeeErrors,
+  fieldErrors,
+  finalEntryFee,
+  type TournamentFields,
+} from './tournament-fields.js';
 import { type TournamentActor } from './tournament-access.js';
 
 export type CreateTournamentCommand = Pick<
@@ -18,7 +23,7 @@ export type CreateTournamentCommand = Pick<
     Pick<
       TournamentFields,
       'templateId' | 'city' | 'venue' | 'predictionDeadline' | 'tieBreakCriterion' | 'prizePlaces'
-      | 'description'
+      | 'description' | 'entryFee' | 'transferAlias'
     >
   >;
 
@@ -36,6 +41,13 @@ export class CreateTournament {
     }
 
     const errors = fieldErrors(command, this.clock.now());
+    const sentFee = { entryFee: command.entryFee, transferAlias: command.transferAlias };
+    const fee = finalEntryFee(
+      { entryFee: null, transferAlias: null },
+      sentFee,
+      command.visibility,
+    );
+    errors.push(...entryFeeErrors(fee, sentFee));
     const sportValid = await this.catalog.isSportAvailable(command.sportId);
     if (!sportValid) {
       errors.push({ field: 'deporteId', message: 'El deporte no existe o no está disponible' });
@@ -68,6 +80,9 @@ export class CreateTournament {
       command.prizePlaces ?? 0,
       null,
       command.description ?? null,
+      'activo',
+      fee.entryFee,
+      fee.transferAlias,
     );
     await this.tournaments.create(tournament);
     return tournament;

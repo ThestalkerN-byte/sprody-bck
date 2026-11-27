@@ -17,11 +17,16 @@ import {
   chosenTemplateError,
   currentTemplateError,
 } from './template-check.js';
-import { fieldErrors, type TournamentFields } from './tournament-fields.js';
+import {
+  entryFeeErrors,
+  fieldErrors,
+  finalEntryFee,
+  type TournamentFields,
+} from './tournament-fields.js';
 
 /**
  * Campos editables; `undefined` = no enviado, `null` vacía ciudad, complejo, fecha límite o
- * plantilla (el torneo queda sin reglas).
+ * plantilla (el torneo queda sin reglas). `entryFee: null` pasa a gratis y vacía el alias (d4).
  */
 export type UpdateTournamentCommand = Partial<TournamentFields>;
 
@@ -52,6 +57,11 @@ export class UpdateTournament {
     if (changes.name !== undefined) changes.name = changes.name.trim();
 
     const errors = fieldErrors(changes, this.clock.now());
+    // Costo y alias se validan sobre el estado final (lo actual más lo enviado). No consulta
+    // usage(): se pueden cambiar con participantes o partidos jugados (d8).
+    const sentFee = { entryFee: changes.entryFee, transferAlias: changes.transferAlias };
+    const fee = finalEntryFee(tournament, sentFee, changes.visibility ?? tournament.visibility);
+    errors.push(...entryFeeErrors(fee, sentFee));
     const newSportId = changes.sportId;
     const sportChanged = newSportId !== undefined && newSportId !== tournament.sportId;
     const sportValid = !sportChanged || (await this.catalog.isSportAvailable(newSportId));
@@ -111,12 +121,22 @@ export class UpdateTournament {
       changes.visibility !== undefined && changes.visibility !== tournament.visibility;
     const updated = tournament.with({
       ...changes,
+      entryFee: fee.entryFee,
+      transferAlias: fee.transferAlias,
       ...(visibilityChanged ? { invitationToken: null } : {}),
     });
     await this.tournaments.update(
       updated,
       roundsChanged ? { from: tournament.roundCount, to: updated.roundCount } : null,
-      { templateChanged },
+      {
+        templateChanged,
+        // Bajo el lock se compara con la base: un PATCH en paralelo no se pisa con esta lectura.
+        before: {
+          visibility: tournament.visibility,
+          entryFee: tournament.entryFee,
+          transferAlias: tournament.transferAlias,
+        },
+      },
     );
     return updated;
   }
