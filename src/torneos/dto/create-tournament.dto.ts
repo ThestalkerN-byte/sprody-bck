@@ -12,7 +12,16 @@ import {
   Matches,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
+import {
+  ENTRY_FEE_MAX,
+  ENTRY_FEE_MIN,
+  ENTRY_FEE_RANGE_MESSAGE,
+  TRANSFER_ALIAS_FORMAT_MESSAGE,
+  TRANSFER_ALIAS_MAX_LENGTH,
+  TRANSFER_ALIAS_PATTERN,
+} from '../../domain/tournament/entry-fee.js';
 
 export const FORMATOS = ['liga', 'eliminacion', 'grupos'] as const;
 export const VISIBILIDADES = ['publico', 'privado'] as const;
@@ -38,7 +47,48 @@ export const SAFE_SINGLE_LINE = /^[^\p{Cc}\u202A-\u202E\u2066-\u2069]*$/u;
 export const SAFE_MULTI_LINE = /^(?:[^\p{Cc}\u202A-\u202E\u2066-\u2069]|\n)*$/u;
 export const UNSAFE_TEXT_MESSAGE = 'Contiene caracteres no permitidos';
 
-export class CreateTournamentDto {
+const presentAndNotNull = (_: object, value: unknown) => value !== undefined && value !== null;
+
+/**
+ * Costo y alias de inscripción, compartidos por el alta y la edición (en el alta también aceptan
+ * null = gratis). Solo torneos privados; van juntos (lo valida la aplicación sobre el estado final).
+ */
+export class EntryFeeFields {
+  /** Costo de inscripción en pesos enteros (1 a 999.999.999). null = gratis. Solo torneos privados. */
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: ENTRY_FEE_MIN,
+    maximum: ENTRY_FEE_MAX,
+    example: 5000,
+  })
+  @ValidateIf(presentAndNotNull)
+  @IsInt({ message: 'Debe ser un entero' })
+  @Min(ENTRY_FEE_MIN, { message: ENTRY_FEE_RANGE_MESSAGE })
+  @Max(ENTRY_FEE_MAX, { message: ENTRY_FEE_RANGE_MESSAGE })
+  costoInscripcion?: number | null;
+
+  /**
+   * Alias BCRA (6 a 20 letras, números, punto o guion) o CBU/CVU de 22 dígitos para transferir la
+   * inscripción. Se recortan los espacios de los extremos; "" o solo espacios = null. Se guarda tal
+   * cual (no se pasa a minúsculas). Obligatorio si hay costo.
+   */
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: TRANSFER_ALIAS_MAX_LENGTH,
+    pattern: TRANSFER_ALIAS_PATTERN.source,
+    example: 'torneo.sprody.mp',
+  })
+  @Transform(blankToNull)
+  @ValidateIf(presentAndNotNull)
+  @IsString({ message: 'Debe ser un texto' })
+  @MaxLength(TRANSFER_ALIAS_MAX_LENGTH, { message: TRANSFER_ALIAS_FORMAT_MESSAGE })
+  @Matches(TRANSFER_ALIAS_PATTERN, { message: TRANSFER_ALIAS_FORMAT_MESSAGE })
+  aliasTransferencia?: string | null;
+}
+
+export class CreateTournamentDto extends EntryFeeFields {
   /** Nombre del torneo (se recorta; máximo 150 caracteres). */
   @ApiProperty({ maxLength: 150, example: 'Copa Sprody 2026' })
   @Transform(trimString)
@@ -73,7 +123,10 @@ export class CreateTournamentDto {
   @Max(100, { message: 'Debe ser entre 1 y 100' })
   cantidadRondas!: number;
 
-  /** Plantilla de puntuación a copiar; debe existir y estar disponible. */
+  /**
+   * Plantilla de puntuación a copiar (de GET /plantillas?deporteId=): del sistema o propia,
+   * activa y del deporte del torneo. Sin plantilla, el torneo no tiene reglas.
+   */
   @ApiPropertyOptional({
     format: 'uuid',
     example: '8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5968',

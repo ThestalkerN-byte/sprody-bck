@@ -24,6 +24,9 @@ export interface TournamentModel {
     token_invitacion: string | null;
     descripcion: string | null;
     estado?: TournamentStatus;
+    /** Opcionales para tolerar filas armadas a mano en tests anteriores a la columna. */
+    costo_inscripcion?: number | null;
+    alias_transferencia?: string | null;
     created_at: Date;
     updated_at: Date;
 }
@@ -46,6 +49,8 @@ export function toTournament(model: TournamentModel): Tournament {
         model.token_invitacion,
         model.descripcion ?? null,
         model.estado ?? "activo",
+        model.costo_inscripcion ?? null,
+        model.alias_transferencia ?? null,
     );
 }
 
@@ -70,6 +75,8 @@ export function toTournamentModel(
         token_invitacion: tournament.invitationToken,
         descripcion: tournament.description,
         estado: tournament.status,
+        costo_inscripcion: tournament.entryFee,
+        alias_transferencia: tournament.transferAlias,
         created_at: timestamps.createdAt,
         updated_at: timestamps.updatedAt,
     };

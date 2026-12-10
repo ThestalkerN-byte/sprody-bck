@@ -28,7 +28,10 @@ export class TournamentResponseDto {
   })
   deporteId!: string;
 
-  /** Plantilla de puntuación copiada al crear el torneo, o null si no se usó. */
+  /**
+   * Plantilla de puntuación del torneo, o null si no tiene. En la grilla (GET /torneos) también es
+   * null si la plantilla es personalizada y quien mira no es el organizador ni un SADMIN.
+   */
   @ApiProperty({ format: 'uuid', nullable: true, type: String, example: null })
   plantillaId!: string | null;
 
@@ -84,4 +87,12 @@ export class TournamentResponseDto {
   /** Estado: 'activo' o 'finalizado'. Un torneo finalizado no admite más cambios (es definitivo). */
   @ApiProperty({ enum: ['activo', 'finalizado'], example: 'activo' })
   estado!: string;
+
+  /** Costo de inscripción en pesos enteros; null = gratis (siempre null en un torneo público). */
+  @ApiProperty({ type: Number, nullable: true, example: 5000 })
+  costoInscripcion!: number | null;
+
+  /** Alias BCRA o CBU/CVU para transferir la inscripción; null si es gratis. */
+  @ApiProperty({ type: String, nullable: true, example: 'torneo.sprody.mp' })
+  aliasTransferencia!: string | null;
 }

@@ -25,6 +25,8 @@ export class Tournament implements ITournament {
         public readonly invitationToken: string | null,
         public readonly description: string | null = null,
         public readonly status: TournamentStatus = "activo",
+        public readonly entryFee: number | null = null,
+        public readonly transferAlias: string | null = null,
     ) {}
 
     get isFinished(): boolean {
@@ -51,6 +53,8 @@ export class Tournament implements ITournament {
             next.invitationToken,
             next.description,
             next.status,
+            next.entryFee,
+            next.transferAlias,
         );
     }
 }

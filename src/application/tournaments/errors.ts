@@ -2,6 +2,16 @@ import { AuthApplicationError } from '../auth/errors.js';
 
 export abstract class TournamentApplicationError extends AuthApplicationError {}
 
+/**
+ * Motivo de un 409 que el front necesita distinguir sin comparar el texto del mensaje
+ * (campo `motivo` del cuerpo). Lo llevan solo los errores que lo declaran.
+ */
+export type ConflictReason =
+  | 'con_pronosticos'
+  | 'partido_jugado'
+  | 'torneo_finalizado'
+  | 'equipo_con_partidos';
+
 export class TournamentNotFoundError extends TournamentApplicationError {
   constructor() {
     super('El torneo no existe');
@@ -58,6 +68,10 @@ export class InvitationLinkNotFoundError extends TournamentApplicationError {
 
 export const PRIZE_LOCKED_MESSAGE =
   'No se pueden cambiar los puestos con premio: el torneo ya tiene partidos jugados';
+
+/** 409 de un PATCH que perdió la carrera contra otro cambio de visibilidad o inscripción. */
+export const CONCURRENT_EDIT_MESSAGE =
+  'El torneo cambió mientras lo editabas (visibilidad o inscripción): recargalo y volvé a intentar';
 
 export class TournamentLockedError extends TournamentApplicationError {
   constructor(message: string) {
@@ -156,10 +170,39 @@ export class TeamAlreadyPlaysInRoundError extends TournamentApplicationError {
 }
 
 export class MatchNotEditableError extends TournamentApplicationError {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly reason?: ConflictReason,
+  ) {
     super(message);
   }
 }
+
+/** Partido pendiente con pronósticos: borrarlo exige confirmarlo con `borrarPronosticos=true`. */
+export class MatchHasPredictionsError extends TournamentApplicationError {
+  readonly reason: ConflictReason = 'con_pronosticos';
+
+  constructor(readonly predictions: number) {
+    super(
+      `El partido tiene ${predictions} ${predictions === 1 ? 'pronóstico' : 'pronósticos'}: ` +
+        'para eliminarlo igual enviá borrarPronosticos=true',
+    );
+  }
+}
+
+/** El equipo juega partidos del torneo: hay que eliminarlos (o reasignarlos) antes de quitarlo. */
+export class TeamHasMatchesError extends TournamentApplicationError {
+  readonly reason: ConflictReason = 'equipo_con_partidos';
+
+  constructor(readonly matches: number) {
+    super(
+      `El equipo juega ${matches} ${matches === 1 ? 'partido' : 'partidos'} en este torneo: ` +
+        'eliminalos o cambiá los equipos antes de quitarlo',
+    );
+  }
+}
+
+export const PLAYED_MATCH_DELETE_MESSAGE = 'No se puede eliminar un partido ya jugado';
 
 export class NotTournamentParticipantError extends TournamentApplicationError {
   constructor() {
@@ -217,6 +260,8 @@ export class CannotLeaveStartedTournamentError extends TournamentApplicationErro
 
 /** Un torneo finalizado es definitivo: no admite altas, bajas, pronósticos, resultados ni cambios. */
 export class TournamentFinishedError extends TournamentApplicationError {
+  readonly reason: ConflictReason = 'torneo_finalizado';
+
   constructor() {
     super('El torneo está finalizado y no admite cambios');
   }

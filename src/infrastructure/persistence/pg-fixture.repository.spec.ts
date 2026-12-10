@@ -5,6 +5,7 @@ import {
   MatchNotFoundError,
   RoundNotFoundError,
   TeamAlreadyPlaysInRoundError,
+  TeamHasMatchesError,
   TeamNotFoundError,
   TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
@@ -130,5 +131,97 @@ describe('PgFixtureRepository', () => {
     expect(view?.round).toBe(2);
     expect(db.query.mock.calls[2][1]).toEqual([T, 2]);
     expect(view?.matches[0]).toMatchObject({ id: M, round: 2 });
+  });
+
+  describe('removeTeam', () => {
+    it('lock del torneo primero; equipo acotado al torneo; 404 si no está', async () => {
+      const { repo, client } = txRepo([{ rows: [{ estado: 'activo' }] }, { rows: [] }]);
+      await expect(repo.removeTeam(T as never, A as never)).rejects.toBeInstanceOf(TeamNotFoundError);
+      expect(client.query.mock.calls[0][0]).toContain('FOR NO KEY UPDATE');
+      expect(client.query.mock.calls[1][0]).toContain('te.torneo_id = $1 AND te.id = $2');
+      expect(client.query.mock.calls[1][1]).toEqual([T, A]);
+      expect(client.query).toHaveBeenCalledTimes(2);
+    });
+
+    it('409 con la cantidad si juega partidos; no borra', async () => {
+      const { repo, client } = txRepo([{ rows: [{ estado: 'activo' }] }, { rows: [{ partidos: 2 }] }]);
+      const error = await repo.removeTeam(T as never, A as never).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TeamHasMatchesError);
+      expect((error as TeamHasMatchesError).matches).toBe(2);
+      expect(client.query.mock.calls.some((c) => /DELETE/.test(c[0]))).toBe(false);
+    });
+
+    it('sin partidos: borra solo el vínculo torneo_equipos', async () => {
+      const { repo, client } = txRepo([{ rows: [{ estado: 'activo' }] }, { rows: [{ partidos: 0 }] }, { rows: [] }]);
+      await expect(repo.removeTeam(T as never, A as never)).resolves.toBeUndefined();
+      expect(client.query.mock.calls[2]).toEqual(['DELETE FROM torneo_equipos WHERE id = $1', [A]]);
+    });
+  });
+
+  describe('deleteMatch', () => {
+    const cmd = (deletePredictions = false) => ({
+      tournamentId: T as never,
+      matchId: M as never,
+      deletePredictions,
+    });
+    const allow = () => undefined;
+
+    it('lock del torneo primero; partido acotado al torneo y bloqueado; 404 si no está', async () => {
+      const { repo, client } = txRepo([{ rows: [{ estado: 'activo' }] }, { rows: [] }]);
+      const guard = vi.fn();
+      await expect(repo.deleteMatch(cmd(), guard)).rejects.toBeInstanceOf(MatchNotFoundError);
+      expect(client.query.mock.calls[0][0]).toContain('FOR NO KEY UPDATE');
+      expect(client.query.mock.calls[1][0]).toContain('r.torneo_id = $1 AND p.id = $2');
+      expect(client.query.mock.calls[1][0]).toContain('FOR UPDATE OF p');
+      expect(client.query.mock.calls[1][1]).toEqual([T, M]);
+      expect(guard).toHaveBeenCalledWith(null);
+      expect(client.query).toHaveBeenCalledTimes(2);
+    });
+
+    it('la guardia decide con el estado leído bajo lock; si lanza no se borra', async () => {
+      const { repo, client } = txRepo([
+        { rows: [{ estado: 'activo' }] },
+        { rows: [{ id: M, estado: 'pendiente', pronosticos: 3 }] },
+      ]);
+      const guard = vi.fn(() => {
+        throw new MatchNotEditableError('no');
+      });
+      await expect(repo.deleteMatch(cmd(), guard)).rejects.toBeInstanceOf(MatchNotEditableError);
+      expect(guard).toHaveBeenCalledWith({ matchId: M, status: 'pendiente', predictions: 3 });
+      expect(client.query.mock.calls.some((c) => /DELETE/.test(c[0]))).toBe(false);
+    });
+
+    it('sin pronósticos: borra y no toca posiciones', async () => {
+      const { repo, client } = txRepo([
+        { rows: [{ estado: 'activo' }] },
+        { rows: [{ id: M, estado: 'pendiente', pronosticos: 0 }] },
+        { rows: [matchRow] },
+        { rows: [] },
+      ]);
+      await expect(repo.deleteMatch(cmd(), allow)).resolves.toMatchObject({
+        match: { id: M },
+        deletedPredictions: 0,
+        updatedStandings: 0,
+      });
+      expect(client.query.mock.calls[3]).toEqual(['DELETE FROM partidos WHERE id = $1', [M]]);
+      expect(client.query).toHaveBeenCalledTimes(4);
+    });
+
+    it('con pronósticos: recalcula totales y, si cambiaron, puestos', async () => {
+      const { repo, client } = txRepo([
+        { rows: [{ estado: 'activo' }] },
+        { rows: [{ id: M, estado: 'pendiente', pronosticos: 2 }] },
+        { rows: [matchRow] },
+        { rows: [] },
+        { rows: [{ id: 'p1' }] },
+        { rows: [{ id: 'p1' }, { id: 'p2' }] },
+      ]);
+      await expect(repo.deleteMatch(cmd(true), allow)).resolves.toMatchObject({
+        deletedPredictions: 2,
+        updatedStandings: 2,
+      });
+      expect(client.query.mock.calls[4][0]).toContain('INSERT INTO posiciones');
+      expect(client.query.mock.calls[5][0]).toContain('RANK()');
+    });
   });
 });

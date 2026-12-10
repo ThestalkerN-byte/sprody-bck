@@ -7,9 +7,11 @@ import {
 } from '../../domain/tournament/tournament.model.js';
 import {
   TournamentRepository,
+  type TournamentUpdateSnapshot,
   type TournamentUsage,
 } from '../../domain/tournament-join-request/tournament.repository.js';
 import {
+  CONCURRENT_EDIT_MESSAGE,
   PRIZE_LOCKED_MESSAGE,
   TournamentAlreadyFinishedError,
   TournamentFinishedError,
@@ -17,6 +19,7 @@ import {
   TournamentLockedError,
   TournamentNotFoundError,
 } from '../../application/tournaments/errors.js';
+import { TEMPLATE_LOCKED_MESSAGE } from '../../application/tournaments/template-check.js';
 import { recalcPlaces } from './standings-writer.js';
 import { lockTournament } from './tournament-lock.js';
 import { ConnectionManager } from '../database/connectionManager.js';
@@ -36,12 +39,17 @@ import {
  * `count(*) OVER()`. Parámetros: $1 deporte, $2 visibilidad, $3 patrón ILIKE ya escapado,
  * $4 usuario miembro (filtra), $5 usuario que mira (solo calcula `es_miembro`),
  * $6 LIMIT, $7 OFFSET. Un parámetro null no filtra. Nunca selecciona token_invitacion.
+ * `plantilla_personalizada` dice si la plantilla es de un organizador: ListTournaments oculta
+ * ese id a quien no es el dueño ni SADMIN (d25).
  */
 const SEARCH_SQL = `
   SELECT t.id, t.organizador_id, t.deporte_id, t.plantilla_id, t.nombre, t.descripcion,
          t.cantidad_rondas, t.formato, t.visibilidad, t.ciudad, t.complejo,
          t.fecha_limite_pronosticos, t.criterio_desempate, t.puestos_con_premio, t.estado,
+         t.costo_inscripcion, t.alias_transferencia,
          d.nombre AS deporte_nombre,
+         EXISTS (SELECT 1 FROM plantillas_puntuacion pp
+                 WHERE pp.id = t.plantilla_id AND pp.organizador_id IS NOT NULL) AS plantilla_personalizada,
          (SELECT count(*) FROM torneo_participantes p WHERE p.torneo_id = t.id) AS cantidad_participantes,
          ($5::uuid IS NOT NULL AND (
             t.organizador_id = $5
@@ -65,14 +73,14 @@ const SELECT_BY_ID = `
   SELECT id, organizador_id, deporte_id, plantilla_id, nombre, cantidad_rondas,
          formato, visibilidad, ciudad, complejo, fecha_limite_pronosticos,
          criterio_desempate, puestos_con_premio, token_invitacion, descripcion, estado,
-         created_at, updated_at
+         costo_inscripcion, alias_transferencia, created_at, updated_at
   FROM torneos WHERE id = $1`;
 
 const SELECT_BY_INVITATION_TOKEN = `
   SELECT id, organizador_id, deporte_id, plantilla_id, nombre, cantidad_rondas,
          formato, visibilidad, ciudad, complejo, fecha_limite_pronosticos,
          criterio_desempate, puestos_con_premio, token_invitacion, descripcion, estado,
-         created_at, updated_at
+         costo_inscripcion, alias_transferencia, created_at, updated_at
   FROM torneos WHERE token_invitacion = $1`;
 
 export { containsPattern };
@@ -93,7 +101,10 @@ interface CardRow {
   criterio_desempate: TournamentCard['tieBreakCriterion'];
   puestos_con_premio: number;
   estado: TournamentCard['status'];
+  costo_inscripcion: number | null;
+  alias_transferencia: string | null;
   deporte_nombre: string;
+  plantilla_personalizada: boolean;
   cantidad_participantes: number | string;
   es_miembro: boolean;
   total: number | string;
@@ -105,6 +116,7 @@ function toCard(row: CardRow): TournamentCard {
     organizerId: row.organizador_id,
     sportId: row.deporte_id,
     templateId: row.plantilla_id,
+    templateIsCustom: row.plantilla_personalizada === true,
     name: row.nombre,
     description: row.descripcion,
     roundCount: Number(row.cantidad_rondas),
@@ -116,6 +128,8 @@ function toCard(row: CardRow): TournamentCard {
     tieBreakCriterion: row.criterio_desempate,
     prizePlaces: Number(row.puestos_con_premio),
     status: row.estado,
+    entryFee: (row.costo_inscripcion ?? null) === null ? null : Number(row.costo_inscripcion),
+    transferAlias: row.alias_transferencia ?? null,
     sportName: row.deporte_nombre,
     participantCount: Number(row.cantidad_participantes),
     viewerIsMember: row.es_miembro === true,
@@ -155,8 +169,9 @@ export class PgTournamentRepository extends TournamentRepository {
       await client.query(
         `INSERT INTO torneos (id, organizador_id, deporte_id, plantilla_id, nombre, cantidad_rondas,
                               formato, visibilidad, ciudad, complejo, fecha_limite_pronosticos,
-                              criterio_desempate, puestos_con_premio, token_invitacion, descripcion)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+                              criterio_desempate, puestos_con_premio, token_invitacion, descripcion,
+                              costo_inscripcion, alias_transferencia)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
         [
           t.id,
           t.organizerId,
@@ -173,6 +188,8 @@ export class PgTournamentRepository extends TournamentRepository {
           t.prizePlaces,
           t.invitationToken,
           t.description,
+          t.entryFee,
+          t.transferAlias,
         ],
       );
       if (t.templateId) {
@@ -194,14 +211,47 @@ export class PgTournamentRepository extends TournamentRepository {
   async update(
     t: Tournament,
     rounds: { from: number; to: number } | null,
+    options: { templateChanged?: boolean; before?: TournamentUpdateSnapshot } = {},
   ): Promise<void> {
     await this.db.withTransaction(async (client) => {
-      const current = await client.query<{ puestos_con_premio: number; estado: string }>(
-        'SELECT puestos_con_premio, estado FROM torneos WHERE id = $1 FOR UPDATE',
+      // FOR UPDATE choca con el FOR NO KEY UPDATE de lockTournament: la carga de resultados en
+      // paralelo espera (o hace esperar) a esta edición.
+      const current = await client.query<{
+        puestos_con_premio: number;
+        estado: string;
+        plantilla_id: UUID | null;
+        visibilidad: Tournament['visibility'];
+        token_invitacion: string | null;
+        costo_inscripcion: number | null;
+        alias_transferencia: string | null;
+      }>(
+        `SELECT puestos_con_premio, estado, plantilla_id, visibilidad, token_invitacion,
+                costo_inscripcion, alias_transferencia
+         FROM torneos WHERE id = $1 FOR UPDATE`,
         [t.id],
       );
       // Un torneo finalizado es definitivo; se revalida bajo el lock.
       if (current.rows[0]?.estado === 'finalizado') throw new TournamentFinishedError();
+      // `t` sale de una lectura previa al lock y el UPDATE escribe la fila entera: si un PATCH en
+      // paralelo cambió visibilidad, costo o alias, escribir `t` lo pisaría (por ejemplo, volvería
+      // a privado y con alias un torneo recién pasado a público). Se responde 409.
+      const stored = current.rows[0];
+      const before = options.before;
+      if (
+        before &&
+        stored &&
+        (stored.visibilidad !== before.visibility ||
+          (stored.costo_inscripcion ?? null) !== before.entryFee ||
+          (stored.alias_transferencia ?? null) !== before.transferAlias)
+      ) {
+        throw new TournamentLockedError(CONCURRENT_EDIT_MESSAGE);
+      }
+      // El PATCH nunca genera el token: si no cambia la visibilidad, vale el de la base (un link
+      // regenerado en paralelo no se reemplaza por el viejo, que ya se había invalidado).
+      const invitationToken =
+        before && stored && t.visibility === before.visibility
+          ? stored.token_invitacion
+          : t.invitationToken;
       const prizeChanged =
         current.rows[0] !== undefined &&
         Number(current.rows[0].puestos_con_premio) !== t.prizePlaces;
@@ -215,6 +265,21 @@ export class PgTournamentRepository extends TournamentRepository {
         if (played.rows.length > 0) {
           throw new TournamentLockedError(PRIZE_LOCKED_MESSAGE);
         }
+      }
+      // `t` se armó con una lectura previa al lock: un PATCH en paralelo pudo cambiar la plantilla.
+      // Si este PATCH no la cambia, se conserva la que está en la base (si no, se volvería a la
+      // vieja con las reglas copiadas de la nueva). Si la cambia a la que ya tiene, no se re-copia.
+      const storedTemplateId = current.rows[0]?.plantilla_id ?? null;
+      const templateId = options.templateChanged ? t.templateId : storedTemplateId;
+      const templateChanged = options.templateChanged === true && templateId !== storedTemplateId;
+      if (templateChanged) {
+        // D18: revalida bajo el lock; un resultado cargado en paralelo ya puntuó con las reglas viejas.
+        const played = await client.query(
+          `SELECT 1 FROM partidos p JOIN rondas r ON r.id = p.ronda_id
+           WHERE r.torneo_id = $1 AND p.estado = 'jugado' LIMIT 1`,
+          [t.id],
+        );
+        if (played.rows.length > 0) throw new TournamentLockedError(TEMPLATE_LOCKED_MESSAGE);
       }
       if (rounds) {
         const matches = await client.query(
@@ -238,7 +303,8 @@ export class PgTournamentRepository extends TournamentRepository {
         `UPDATE torneos
          SET deporte_id = $2, nombre = $3, cantidad_rondas = $4, formato = $5, visibilidad = $6,
              ciudad = $7, complejo = $8, fecha_limite_pronosticos = $9, criterio_desempate = $10,
-             puestos_con_premio = $11, token_invitacion = $12, descripcion = $13, updated_at = now()
+             puestos_con_premio = $11, token_invitacion = $12, descripcion = $13, plantilla_id = $14,
+             costo_inscripcion = $15, alias_transferencia = $16, updated_at = now()
          WHERE id = $1`,
         [
           t.id,
@@ -252,10 +318,24 @@ export class PgTournamentRepository extends TournamentRepository {
           t.predictionDeadline,
           t.tieBreakCriterion,
           t.prizePlaces,
-          t.invitationToken,
+          invitationToken,
           t.description,
+          templateId,
+          t.entryFee,
+          t.transferAlias,
         ],
       );
+      if (templateChanged) {
+        // Las reglas del torneo son una copia: se reemplazan por las de la plantilla nueva.
+        await client.query('DELETE FROM torneo_reglas_puntuacion WHERE torneo_id = $1', [t.id]);
+        if (templateId) {
+          await client.query(
+            `INSERT INTO torneo_reglas_puntuacion (torneo_id, codigo, puntos)
+             SELECT $1, codigo, puntos FROM reglas_puntuacion WHERE plantilla_id = $2`,
+            [t.id, templateId],
+          );
+        }
+      }
       if (rounds && rounds.to > rounds.from) {
         await client.query(
           `INSERT INTO rondas (torneo_id, numero) SELECT $1, generate_series($2::int + 1, $3::int)`,

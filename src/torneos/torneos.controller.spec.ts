@@ -268,6 +268,18 @@ describe('TorneosController', () => {
     expect(JSON.stringify(result)).not.toContain('secreto');
   });
 
+  it('gestionar pasa plantillaId como templateId (uuid, null o no enviado)', async () => {
+    const { controller, update, request } = setup();
+    await controller.gestionar(ID, { plantillaId: null }, request);
+    expect(update.execute).toHaveBeenLastCalledWith(
+      expect.anything(), ID, expect.objectContaining({ templateId: null }),
+    );
+    await controller.gestionar(ID, { nombre: 'X' }, request);
+    expect(update.execute).toHaveBeenLastCalledWith(
+      expect.anything(), ID, expect.objectContaining({ templateId: undefined }),
+    );
+  });
+
   it('gestionar delega con el actor y distingue null de no enviado', async () => {
     const { controller, update, request } = setup();
     const result = await controller.gestionar(

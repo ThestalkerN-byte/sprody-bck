@@ -9,12 +9,14 @@ import {
 import { AddTournamentTeam } from '../src/application/tournaments/add-tournament-team.js';
 import { AssignSupervisor } from '../src/application/tournaments/assign-supervisor.js';
 import { CreateMatch } from '../src/application/tournaments/create-match.js';
+import { DeleteMatch } from '../src/application/tournaments/delete-match.js';
 import { FinishTournament } from '../src/application/tournaments/finish-tournament.js';
 import { GenerateInvitationLink } from '../src/application/tournaments/generate-invitation-link.js';
 import { JoinTournament } from '../src/application/tournaments/join-tournament.js';
 import { RecordMatchResult } from '../src/application/tournaments/record-match-result.js';
 import { LeaveTournament, RemoveParticipant } from '../src/application/tournaments/remove-participant.js';
 import { RemoveSupervisor } from '../src/application/tournaments/remove-supervisor.js';
+import { RemoveTournamentTeam } from '../src/application/tournaments/remove-tournament-team.js';
 import { ResolveJoinRequest } from '../src/application/tournaments/resolve-join-request.js';
 import { UpdateMatch } from '../src/application/tournaments/update-match.js';
 import { UpdateTournament } from '../src/application/tournaments/update-tournament.js';
@@ -140,6 +142,8 @@ describe.skipIf(!url)('Revisión de participantes contra Postgres', () => {
     await join(t, a);
     await pg.pool.query('INSERT INTO torneo_supervisores (torneo_id, usuario_id) VALUES ($1, $2)', [t, sup]);
     const m = await newMatch(t, 1);
+    // Equipo sin partidos: quitarlo solo lo frena el torneo finalizado.
+    const libre = await fixture.addTeam(t, 'Equipo libre');
     await upsert.execute(as(a), t, m, { home: 1, away: 0 });
     await record.execute(org(), t, m, { home: 1, away: 0 });
     const request = await requests.insert(
@@ -161,6 +165,8 @@ describe.skipIf(!url)('Revisión de participantes contra Postgres', () => {
       LeaveTournament: () => leave.execute(as(a), t),
       FinishTournament: () => finish.execute(org(), t),
       AddTournamentTeam: () => new AddTournamentTeam(tournaments, supervisors, fixture).execute(org(), t, 'Equipo nuevo'),
+      RemoveTournamentTeam: () =>
+        new RemoveTournamentTeam(tournaments, supervisors, fixture).execute(org(), t, libre.id),
       CreateMatch: () =>
         new CreateMatch(tournaments, supervisors, fixture).execute(org(), t, {
           round: 2,
@@ -169,6 +175,8 @@ describe.skipIf(!url)('Revisión de participantes contra Postgres', () => {
           date: null,
         } as never),
       UpdateMatch: () => new UpdateMatch(tournaments, supervisors, fixture).execute(org(), t, m, { date: null } as never),
+      DeleteMatch: () =>
+        new DeleteMatch(tournaments, supervisors, fixture, { record: () => undefined }).execute(org(), t, m, true),
       UpsertPrediction: () => upsert.execute(as(a), t, m, { home: 3, away: 3 }),
       UpsertPredictionsBulk: () =>
         new UpsertPredictionsBulk(tournaments, participants, predictions).execute(as(a), t, [
@@ -188,6 +196,10 @@ describe.skipIf(!url)('Revisión de participantes contra Postgres', () => {
     // El repositorio también rechaza bajo el lock, aunque se saltee el chequeo del caso de uso.
     await expect(supervisors.remove(t, sup)).rejects.toBeInstanceOf(TournamentFinishedError);
     await expect(tournaments.setInvitationToken(t, 'otro')).rejects.toBeInstanceOf(TournamentFinishedError);
+    await expect(fixture.removeTeam(t, libre.id)).rejects.toBeInstanceOf(TournamentFinishedError);
+    await expect(
+      fixture.deleteMatch({ tournamentId: t, matchId: m, deletePredictions: true }, () => undefined),
+    ).rejects.toBeInstanceOf(TournamentFinishedError);
     await expect(
       requests.insert(new TournamentJoinRequest(randomUUID() as UUID, t, b, 'pendiente', new Date(), null, null)),
     ).rejects.toBeInstanceOf(TournamentFinishedError);

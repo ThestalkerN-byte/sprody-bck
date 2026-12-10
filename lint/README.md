@@ -84,6 +84,35 @@ como callback (`items.map(toAdminX)`) dentro de un handler sin `@Roles`.
 
 **Limitación:** solo ve el patrón como parámetro (`$n`). Un `LIKE 'texto'` fijo no lo marca, porque no lleva datos del usuario.
 
+## `sprody/session-cache-control`
+**Qué marca:** en un controller, un handler que **no** es `@Public()` (ni en el método ni en la clase) con `@Header('Cache-Control', ...)` que:
+- no es `no-store` y además lleva `public` o `s-maxage`, o le falta `private` o `no-cache` (por ejemplo `private, max-age=60`);
+- o no viene con `@Header('Vary', ...)` que incluya `Authorization` y `Cookie`.
+
+Las rutas `@OptionalAuth()` cuentan como con sesión: su respuesta también cambia según quién mira.
+
+**Qué previene:** que la respuesta de una sesión se le muestre a otra. Salió de `GET /plantillas`, que respondía `private, max-age=60`: el navegador la reusaba 60 segundos sin preguntarle al back, así que si en el mismo navegador Ana cerraba sesión y entraba Beto, Beto veía las plantillas personalizadas de Ana. Con `public` pasa lo mismo, pero en cualquier proxy o CDN del camino. `private, no-cache` hace que el navegador revalide siempre (con el ETag que pone Express, el back arma la lista de quien pide y solo responde 304 si es idéntica) y `Vary` separa por sesión.
+
+**Cómo cumplirla:** `@Header('Cache-Control', 'private, no-cache')` + `@Header('Vary', 'Origin, Authorization, Cookie')`, o `@Header('Cache-Control', 'no-store')`. El `Vary` repite `Origin` porque el `@Header` reemplaza el `Vary: Origin` que pone CORS. Una ruta `@Public()` con datos iguales para todos (como `GET /deportes`) puede ser `public, max-age=...`.
+
+**Limitación:** solo ve `@Header` con texto literal. No ve headers puestos a mano con `res.setHeader` ni en un interceptor.
+
+## `sprody/optional-auth-cache-control`
+**Qué marca:** en un controller, un `@Get` con `@OptionalAuth()` (en el método o en la clase, y sin `@Public()`) que no declara `@Header('Cache-Control', ...)`.
+
+**Qué previene:** que la respuesta de una sesión se reuse para otra o para un anónimo. Salió de la revisión de inscripción del torneo: `GET /torneos` responde distinto según quién mira (con sesión, la tarjeta reducida de un privado trae `costoInscripcion` y `aliasTransferencia`; sin sesión esas claves no vienen) y no mandaba `Cache-Control` ni `Vary`. Un proxy o CDN configurado para cachear, o el propio navegador, podía servirle a un anónimo la respuesta de un usuario logueado (las cookies de sesión no impiden guardar la respuesta). `session-cache-control` no lo veía porque solo revisa el valor cuando el header existe.
+
+**Cómo cumplirla:** `@Header('Cache-Control', 'private, no-cache')` + `@Header('Vary', 'Origin, Authorization, Cookie')` (o `'no-store'`). El valor y el `Vary` los valida `session-cache-control`.
+
+**Limitación:** igual que `session-cache-control`, solo ve `@Header` con texto literal; no ve headers puestos con `res.setHeader` o en un interceptor. No mira rutas con sesión obligatoria: con `Authorization` un caché compartido no guarda la respuesta salvo que diga `public`.
+
+## `sprody/permission-before-state`
+**Qué marca:** en `src/application/` (salvo specs), un método o función que lee `<algo>.isFinished` antes de llamar a `assertCanManage` o `assertIsOrganizer`.
+
+**Qué previene:** que quien no gestiona un torneo se entere de su estado. Salió de la revisión de eliminar partido: `DELETE .../partidos/:partidoId` chequea el permiso primero, pero agregar equipo, crear y editar partido, cargar resultado y resolver solicitudes miraban antes si el torneo estaba finalizado. Un ADMIN o SUPERVISOR cualquiera recibía `409` con `motivo: "torneo_finalizado"` (desde ese cambio, todo 409 de torneo finalizado lo trae) en vez de `403`, y así sabía el estado de un torneo privado que no puede ver. El orden correcto es: torneo inexistente (404) → permiso (403) → estado (409) → el resto.
+
+**Limitaciones:** solo ve `isFinished` y las dos funciones de permiso por nombre, dentro del mismo método. No ve un permiso chequeado en otra función ni otros estados (por ejemplo, el plazo de pronósticos). Los casos de uso sin permiso de gestión (unirse, pronosticar) no los marca.
+
 ## Reglas de oxlint activadas
 
 | Regla | Qué previene |

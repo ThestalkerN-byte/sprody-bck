@@ -223,6 +223,120 @@ export default {
         };
       },
     },
+    // Cache-Control en una ruta cuya respuesta depende de la sesión (no @Public): `public` o un
+    // `max-age` sin `no-cache` dejan que el navegador (o un proxy) reuse la respuesta de otra
+    // sesión sin preguntarle al back; sin `Vary: Authorization, Cookie` se mezclan sesiones.
+    'session-cache-control': {
+      create(ctx) {
+        const header = (d) => {
+          const e = d.expression;
+          if (e.type !== 'CallExpression' || e.callee.name !== 'Header') return null;
+          const [name, value] = e.arguments.map((a) => (a ? textOf(a) : null));
+          return name ? { name: name.toLowerCase(), value: value ?? '', node: d } : null;
+        };
+        return {
+          ClassDeclaration(cls) {
+            const cd = (cls.decorators ?? []).map(decoName);
+            if (!cd.includes('Controller') || cd.includes('Public')) return;
+            for (const m of cls.body.body) {
+              if (m.type !== 'MethodDefinition') continue;
+              const decorators = m.decorators ?? [];
+              const md = decorators.map(decoName);
+              if (!md.some((n) => HTTP.has(n)) || md.includes('Public')) continue;
+              const headers = decorators.map(header).filter(Boolean);
+              const cache = headers.find((h) => h.name === 'cache-control');
+              if (!cache) continue;
+              const v = cache.value.toLowerCase();
+              if (/\bno-store\b/.test(v)) continue;
+              if (/\bpublic\b/.test(v) || /\bs-maxage\b/.test(v) || !/\bprivate\b/.test(v) || !/\bno-cache\b/.test(v)) {
+                ctx.report({
+                  node: cache.node,
+                  message:
+                    "Ruta con sesión cacheable sin revalidar: usá 'private, no-cache' (+ Vary) o 'no-store'; public/max-age reusan la respuesta de otra sesión.",
+                });
+              }
+              const vary = headers.find((h) => h.name === 'vary');
+              if (!vary || !/\bauthorization\b/i.test(vary.value) || !/\bcookie\b/i.test(vary.value)) {
+                ctx.report({
+                  node: cache.node,
+                  message: "Ruta con sesión cacheable sin @Header('Vary', 'Origin, Authorization, Cookie').",
+                });
+              }
+            }
+          },
+        };
+      },
+    },
+    // Un GET @OptionalAuth() responde distinto con y sin sesión (en GET /torneos, la tarjeta
+    // reducida trae el alias solo con sesión). Sin Cache-Control explícito, un proxy o el
+    // navegador pueden reusar la respuesta de una sesión para otra o para un anónimo. Exige el
+    // header; session-cache-control valida su valor y el Vary.
+    'optional-auth-cache-control': {
+      create(ctx) {
+        const isCacheHeader = (d) =>
+          d.expression.type === 'CallExpression' &&
+          d.expression.callee.name === 'Header' &&
+          d.expression.arguments[0] &&
+          (textOf(d.expression.arguments[0]) ?? '').toLowerCase() === 'cache-control';
+        return {
+          ClassDeclaration(cls) {
+            const cd = (cls.decorators ?? []).map(decoName);
+            if (!cd.includes('Controller')) return;
+            const classOptional = cd.includes('OptionalAuth');
+            for (const m of cls.body.body) {
+              if (m.type !== 'MethodDefinition') continue;
+              const decorators = m.decorators ?? [];
+              const md = decorators.map(decoName);
+              if (!md.includes('Get') || md.includes('Public')) continue;
+              if (!classOptional && !md.includes('OptionalAuth')) continue;
+              if (decorators.some(isCacheHeader)) continue;
+              ctx.report({
+                node: m.key,
+                message:
+                  "GET con @OptionalAuth() sin @Header('Cache-Control', ...): la respuesta cambia según la sesión. Usá 'private, no-cache' + Vary: Origin, Authorization, Cookie (o 'no-store').",
+              });
+            }
+          },
+        };
+      },
+    },
+    // En un caso de uso, el estado del torneo (`isFinished`) se mira recién después del permiso
+    // (assertCanManage / assertIsOrganizer): si no, quien no gestiona un torneo privado recibe
+    // 409 `motivo: "torneo_finalizado"` en vez de 403 y aprende su estado.
+    'permission-before-state': {
+      create(ctx) {
+        if (!/src\/application\/.+\.ts$/.test(ctx.filename) || /\.spec\.ts$/.test(ctx.filename)) return {};
+        const PERMISSION = new Set(['assertCanManage', 'assertIsOrganizer']);
+        const stack = [];
+        const enter = (node) => stack.push({ node, state: null, permission: null });
+        const exit = () => {
+          const f = stack.pop();
+          if (f?.state && f.permission && f.state.start < f.permission.start) {
+            ctx.report({
+              node: f.state,
+              message:
+                'Estado del torneo (isFinished) chequeado antes del permiso: quien no gestiona aprende que está finalizado. Mové el chequeo después de assertCanManage/assertIsOrganizer.',
+            });
+          }
+        };
+        return {
+          FunctionDeclaration: enter,
+          'FunctionDeclaration:exit': exit,
+          MethodDefinition: enter,
+          'MethodDefinition:exit': exit,
+          MemberExpression(node) {
+            const f = stack.at(-1);
+            if (f && !f.state && !node.computed && node.property.name === 'isFinished') f.state = node;
+          },
+          CallExpression(node) {
+            const f = stack.at(-1);
+            if (f && !f.permission && node.callee.type === 'Identifier' && PERMISSION.has(node.callee.name)) {
+              f.permission = node;
+            }
+          },
+        };
+      },
+    },
     // LIKE/ILIKE con un parámetro y sin ESCAPE: los patrones de sql-like.ts escapan % _ \ con
     // barra invertida; sin ESCAPE '\' esos escapes dejan de valer y vuelven a ser comodines.
     'like-requires-escape': {

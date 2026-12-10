@@ -14,6 +14,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import {
+  EntryFeeFields,
   CRITERIOS_DESEMPATE,
   FORMATOS,
   VISIBILIDADES,
@@ -24,8 +25,11 @@ import {
   trimString,
 } from './create-tournament.dto.js';
 
-/** PATCH parcial: todo opcional; `ciudad`, `complejo`, `descripcion` y `fechaLimitePronosticos` aceptan null. */
-export class UpdateTournamentDto {
+/**
+ * PATCH parcial: todo opcional; `ciudad`, `complejo`, `descripcion`, `fechaLimitePronosticos`,
+ * `plantillaId` y `costoInscripcion`/`aliasTransferencia` aceptan null.
+ */
+export class UpdateTournamentDto extends EntryFeeFields {
   /** Nombre del torneo (se recorta; máximo 150 caracteres). */
   @ApiPropertyOptional({ maxLength: 150, example: 'Copa Sprody 2026' })
   @ValidateIf((_, value) => value !== undefined)
@@ -44,6 +48,20 @@ export class UpdateTournamentDto {
   @ValidateIf((_, value) => value !== undefined)
   @IsUUID(undefined, { message: 'No es válido' })
   deporteId?: string;
+
+  /**
+   * Plantilla de puntuación: del sistema o del organizador del torneo, activa y del deporte del
+   * torneo (el nuevo, si también se cambia). Re-copia sus reglas; solo sin partidos jugados (409).
+   * Enviar null para dejar el torneo sin plantilla (y sin reglas).
+   */
+  @ApiPropertyOptional({
+    format: 'uuid',
+    example: '8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5968',
+    nullable: true,
+  })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsUUID(undefined, { message: 'No es válido' })
+  plantillaId?: string | null;
 
   /** Formato de competencia. */
   @ApiPropertyOptional({ enum: FORMATOS, example: 'liga' })

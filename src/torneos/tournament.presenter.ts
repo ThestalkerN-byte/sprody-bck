@@ -17,6 +17,10 @@ export interface PublicTournament {
   puestosConPremio: number;
   /** 'activo' o 'finalizado'. */
   estado: string;
+  /** Costo de inscripción en pesos; null = gratis (siempre null en un público). */
+  costoInscripcion: number | null;
+  /** Alias o CBU/CVU para transferir la inscripción; null si es gratis. */
+  aliasTransferencia: string | null;
 }
 
 /** No incluye el token de invitación. */
@@ -39,5 +43,7 @@ export function toPublicTournament(tournament: Tournament): PublicTournament {
     criterioDesempate: tournament.tieBreakCriterion,
     puestosConPremio: tournament.prizePlaces,
     estado: tournament.status,
+    costoInscripcion: tournament.entryFee,
+    aliasTransferencia: tournament.transferAlias,
   };
 }

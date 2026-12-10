@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Header,
+  HttpCode,
   Param,
   ParseIntPipe,
   ParseUUIDPipe,
@@ -15,15 +18,19 @@ import { Throttle } from '@nestjs/throttler';
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import type { UUID } from 'crypto';
 import { AddTournamentTeam } from '../application/tournaments/add-tournament-team.js';
 import { CreateMatch } from '../application/tournaments/create-match.js';
+import { DeleteMatch } from '../application/tournaments/delete-match.js';
 import { ListMatches } from '../application/tournaments/list-matches.js';
+import { RemoveTournamentTeam } from '../application/tournaments/remove-tournament-team.js';
 import { ListTournamentTeams } from '../application/tournaments/list-tournament-teams.js';
 import { UpdateMatch } from '../application/tournaments/update-match.js';
 import { UpsertPrediction } from '../application/tournaments/upsert-prediction.js';
@@ -55,7 +62,7 @@ import {
   TeamResponseDto,
 } from './dto/fixture.response.dto.js';
 import { ListMatchesQueryDto } from './dto/list-matches.query.dto.js';
-import { CreateMatchDto, UpdateMatchDto } from './dto/match.dto.js';
+import { CreateMatchDto, DeleteMatchQueryDto, UpdateMatchDto } from './dto/match.dto.js';
 import { toMatchday, toPublicMatch, toPublicTeam } from './fixture.presenter.js';
 import { LISTADO_POR_MINUTO } from './torneos.controller.js';
 
@@ -63,6 +70,7 @@ import { LISTADO_POR_MINUTO } from './torneos.controller.js';
 export const ESCRITURAS_POR_MINUTO = 30;
 
 const TORNEO_PARAM = { name: 'torneoId', format: 'uuid', description: 'Identificador del torneo' };
+const EQUIPO_PARAM = { name: 'equipoId', format: 'uuid', description: 'Identificador del equipo en el torneo' };
 const PARTIDO_PARAM = { name: 'partidoId', format: 'uuid', description: 'Identificador del partido' };
 
 function actorOf(request: AuthRequest): TournamentActor {
@@ -93,6 +101,8 @@ export class PartidosController {
     private readonly upsertPredictionsBulk: UpsertPredictionsBulk,
     private readonly listMyPredictions: ListMyPredictions,
     private readonly recordResult: RecordMatchResult,
+    private readonly deleteMatch: DeleteMatch,
+    private readonly removeTeam: RemoveTournamentTeam,
   ) {}
 
   @Post(':torneoId/equipos')
@@ -118,8 +128,38 @@ export class PartidosController {
     return toPublicTeam(team);
   }
 
+  @Delete(':torneoId/equipos/:equipoId')
+  @HttpCode(204)
+  @Roles('ADMIN', 'SUPERVISOR')
+  @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Quitar equipo del torneo',
+    description:
+      'Quita un equipo del torneo y responde 204 sin cuerpo. El equipo sigue disponible para otros torneos. ' +
+      'Solo el organizador, un supervisor de ese torneo o SADMIN (si no, 403). Un equipo de otro torneo responde 404. ' +
+      'Si el equipo juega algún partido del torneo responde 409 con `motivo: "equipo_con_partidos"` y `partidos` ' +
+      '(la cantidad): hay que eliminar o editar esos partidos antes. Un torneo finalizado responde 409 ' +
+      '(`motivo: "torneo_finalizado"`). ' +
+      `Máximo ${ESCRITURAS_POR_MINUTO} escrituras por minuto por IP (429).`,
+  })
+  @ApiParam(TORNEO_PARAM)
+  @ApiParam(EQUIPO_PARAM)
+  @ApiNoContentResponse({ description: 'Equipo quitado del torneo' })
+  @ApiErrors(400, 401, 403, 404, 409, 429)
+  async quitarEquipo(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Param('equipoId', ParseUUIDPipe) equipoId: string,
+    @Req() request: AuthRequest,
+  ): Promise<void> {
+    await this.removeTeam.execute(actorOf(request), torneoId as UUID, equipoId as UUID);
+  }
+
   @Get(':torneoId/equipos')
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Listar equipos del torneo',
@@ -202,8 +242,51 @@ export class PartidosController {
     return toPublicMatch(match);
   }
 
+  @Delete(':torneoId/partidos/:partidoId')
+  @HttpCode(204)
+  @Roles('ADMIN', 'SUPERVISOR')
+  @Throttle({ default: { limit: ESCRITURAS_POR_MINUTO, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Eliminar partido',
+    description:
+      'Elimina un partido pendiente del fixture y responde 204 sin cuerpo. La fecha (ronda) no se borra aunque quede vacía. ' +
+      'Solo el organizador, un supervisor de ese torneo o SADMIN (si no, 403). Un partido de otro torneo responde 404. ' +
+      'Si el partido tiene pronósticos responde 409 con `motivo: "con_pronosticos"` y `pronosticos` (la cantidad), salvo ' +
+      'con `borrarPronosticos=true`, que los borra y recalcula la tabla de posiciones en la misma transacción. ' +
+      'Un partido jugado no se puede eliminar (409, `motivo: "partido_jugado"`); un torneo finalizado tampoco ' +
+      '(409, `motivo: "torneo_finalizado"`). ' +
+      `Máximo ${ESCRITURAS_POR_MINUTO} escrituras por minuto por IP (429).`,
+  })
+  @ApiParam(TORNEO_PARAM)
+  @ApiParam(PARTIDO_PARAM)
+  @ApiQuery({
+    name: 'borrarPronosticos',
+    required: false,
+    type: Boolean,
+    description: 'true para confirmar que se borren los pronósticos del partido. Default false.',
+  })
+  @ApiNoContentResponse({ description: 'Partido eliminado' })
+  @ApiErrors(400, 401, 403, 404, 409, 429)
+  async eliminarPartido(
+    @Param('torneoId', ParseUUIDPipe) torneoId: string,
+    @Param('partidoId', ParseUUIDPipe) partidoId: string,
+    @Query() query: DeleteMatchQueryDto,
+    @Req() request: AuthRequest,
+  ): Promise<void> {
+    await this.deleteMatch.execute(
+      actorOf(request),
+      torneoId as UUID,
+      partidoId as UUID,
+      query.borrarPronosticos === true,
+    );
+  }
+
   @Get(':torneoId/partidos')
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Fixture por fecha',

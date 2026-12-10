@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsUUID, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsDateString, IsOptional, IsUUID, ValidateIf } from 'class-validator';
+import { strictBoolean } from '../../infrastructure/http/query-helpers.js';
 
 export class CreateMatchDto {
   /** Equipo local (id de equipo del torneo). */
@@ -35,4 +37,14 @@ export class UpdateMatchDto {
   @ValidateIf((_, value) => value !== undefined && value !== null)
   @IsDateString({}, { message: 'Debe ser una fecha ISO válida' })
   fecha?: string | null;
+}
+
+/** Query de `DELETE /torneos/:torneoId/partidos/:partidoId`. */
+export class DeleteMatchQueryDto {
+  /** Confirma borrar los pronósticos del partido (si no, un partido con pronósticos da 409). */
+  @ApiPropertyOptional({ type: Boolean, default: false })
+  @IsOptional()
+  @Transform(strictBoolean)
+  @IsBoolean({ message: 'Debe ser true o false' })
+  borrarPronosticos?: boolean;
 }

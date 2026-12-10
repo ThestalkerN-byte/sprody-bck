@@ -27,6 +27,11 @@ export interface TournamentCard {
   organizerId: UUID;
   sportId: UUID;
   templateId: UUID | null;
+  /**
+   * La plantilla es personalizada (de un organizador). Su id solo lo ve el organizador del torneo
+   * o un SADMIN: a cualquier otro le diría qué plantilla propia usa ese organizador (d25).
+   */
+  templateIsCustom: boolean;
   name: string;
   description: string | null;
   roundCount: number;
@@ -39,17 +44,26 @@ export interface TournamentCard {
   prizePlaces: number;
   /** Estado del torneo ('activo' o 'finalizado'). */
   status: TournamentStatus;
+  /** Costo de inscripción (pesos enteros); null = gratis. */
+  entryFee: number | null;
+  /** Alias o CBU/CVU para transferir la inscripción; null si es gratis. */
+  transferAlias: string | null;
   sportName: string;
   participantCount: number;
   /** El usuario que mira es organizador, supervisor o participante. */
   viewerIsMember: boolean;
 }
 
-/** Datos mínimos de un torneo privado para quien no es miembro (solo para pedir ingreso). */
+/**
+ * Datos mínimos de un torneo privado para quien no es miembro (solo para pedir ingreso).
+ * `payment` solo viene si el lector tiene sesión (d7/d11): sin `payment` = no lo puede ver.
+ */
 export type RestrictedTournamentCard = Pick<
   TournamentCard,
   'id' | 'name' | 'sportId' | 'sportName' | 'visibility' | 'participantCount'
->;
+> & {
+  payment?: Pick<TournamentCard, 'entryFee' | 'transferAlias'>;
+};
 
 export type TournamentListItem =
   | { kind: 'full'; card: TournamentCard }

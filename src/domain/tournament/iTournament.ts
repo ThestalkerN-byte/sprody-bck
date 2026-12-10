@@ -23,4 +23,8 @@ export interface ITournament {
     readonly invitationToken: string | null;
     readonly description: string | null;
     readonly status: TournamentStatus;
+    /** Costo de inscripción en pesos enteros; null = gratis. Solo torneos privados. */
+    readonly entryFee: number | null;
+    /** Alias BCRA o CBU/CVU para transferir la inscripción; va siempre junto con `entryFee`. */
+    readonly transferAlias: string | null;
 }

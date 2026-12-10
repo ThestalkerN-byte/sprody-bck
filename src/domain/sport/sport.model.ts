@@ -11,7 +11,7 @@ export interface SportModel {
     updated_at: Date;
 }
 
-export function toSport(model: SportModel): Sport {
+export function toSport(model: Omit<SportModel, "created_at" | "updated_at">): Sport {
     return new Sport(
         model.id as UUID,
         model.nombre,

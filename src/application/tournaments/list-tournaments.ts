@@ -29,6 +29,8 @@ export interface ListTournamentsQuery {
  * - Explorar (sin `onlyMine` ni `all`): públicos y privados; no requiere sesión. Un privado del
  *   que el usuario no es miembro se devuelve reducido (id, nombre, deporte, visibilidad,
  *   participantes): alcanza para pedir ingreso sin exponer organizador ni datos del grupo.
+ *   Con sesión (cualquier rol, d16) la tarjeta reducida suma costo y alias de inscripción para
+ *   poder transferir; sin sesión no los trae (d7/d11).
  * - `onlyMine`: requiere sesión; torneos del actor, completos.
  * - `all`: requiere sesión y rol SADMIN; todos los torneos completos (acceso total).
  * `onlyMine` y `all` son excluyentes (400).
@@ -67,7 +69,7 @@ export class ListTournaments {
     const fullAccess = query.all === true;
     return {
       ...page,
-      items: page.items.map((card) => toListItem(card, fullAccess)),
+      items: page.items.map((card) => toListItem(card, fullAccess, actor)),
     };
   }
 }
@@ -75,9 +77,16 @@ export class ListTournaments {
 function toListItem(
   card: TournamentCard,
   fullAccess: boolean,
+  actor: TournamentActor | null,
 ): TournamentListItem {
   if (fullAccess || card.visibility === 'publico' || card.viewerIsMember) {
-    return { kind: 'full', card };
+    // d25: el id de una plantilla personalizada solo lo ve su dueño (el organizador) o un SADMIN.
+    // A Ana no se le muestra qué plantilla propia usa Beto, ni en un público ni siendo miembro.
+    const seesTemplate =
+      !card.templateIsCustom ||
+      actor?.userId === card.organizerId ||
+      actor?.roles.includes('SADMIN') === true;
+    return { kind: 'full', card: seesTemplate ? card : { ...card, templateId: null } };
   }
   return {
     kind: 'restricted',
@@ -88,6 +97,9 @@ function toListItem(
       sportName: card.sportName,
       visibility: card.visibility,
       participantCount: card.participantCount,
+      ...(actor
+        ? { payment: { entryFee: card.entryFee, transferAlias: card.transferAlias } }
+        : {}),
     },
   };
 }

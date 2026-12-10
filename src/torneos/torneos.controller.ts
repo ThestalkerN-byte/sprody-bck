@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -112,7 +113,13 @@ export class TorneosController {
     description:
       'Crea un torneo cuyo organizador es el usuario autenticado. Solo ADMIN o SADMIN. ' +
       'El deporte (y la plantilla, si se envía) deben existir y estar disponibles; la fecha límite de pronósticos debe ser futura. ' +
+      'La plantilla tiene que ser del sistema o propia del organizador y del deporte del torneo: inexistente, inactiva o de otro organizador ' +
+      'responden 400 en `plantillaId` con el mismo mensaje ("La plantilla no existe o no está disponible"); de otro deporte, 400 ' +
+      '"La plantilla no corresponde al deporte del torneo". Los ids salen de GET /deportes y GET /plantillas?deporteId=. ' +
       'Por defecto el criterio de desempate es `puntos_aciertos_fecha` y los puestos con premio son 0. ' +
+      '`costoInscripcion` (entero de 1 a 999.999.999; null o ausente = gratis) y `aliasTransferencia` (alias de 6 a 20 letras, números, punto o guion, o CBU/CVU de 22 dígitos; ' +
+      'se recortan los extremos) son informativos, solo para torneos privados (400 "Solo para torneos privados") y van juntos ' +
+      '(400 en el que falte: "Es obligatorio si la inscripción tiene costo" / "Es obligatorio si se indica un alias de transferencia"). ' +
       'La respuesta no incluye el token de invitación: para un torneo privado se genera aparte.',
   })
   @ApiCreatedResponse({
@@ -137,6 +144,8 @@ export class TorneosController {
         tieBreakCriterion: dto.criterioDesempate,
         prizePlaces: dto.puestosConPremio,
         description: dto.descripcion ?? null,
+        entryFee: dto.costoInscripcion,
+        transferAlias: dto.aliasTransferencia,
       },
     );
     return toPublicTournament(tournament);
@@ -144,6 +153,10 @@ export class TorneosController {
 
   @Get()
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   // Endpoint anónimo y con consultas pesadas: limita a LISTADO_POR_MINUTO pedidos por IP.
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({
@@ -155,7 +168,11 @@ export class TorneosController {
       '`soloMisTorneos=true` requiere sesión (401) y devuelve los torneos donde el usuario es organizador, supervisor o participante. ' +
       '`todos=true` requiere sesión y rol SADMIN (401/403). `soloMisTorneos` y `todos` juntos responden 400. ' +
       'Un privado del que el usuario no es miembro se devuelve reducido (id, nombre, deporte, visibilidad, participantes); con `todos=true` se devuelve completo. ' +
+      'Si la plantilla del torneo es personalizada, `plantillaId` sale en null salvo para el organizador del torneo o un SADMIN (no se revela qué plantilla propia usa otro organizador). ' +
+      'Costo y alias de inscripción: la tarjeta completa trae `costoInscripcion` y `aliasTransferencia` (null en un público o gratis); ' +
+      'la reducida los suma solo si hay sesión (cualquier rol): sin sesión las dos claves no vienen (ausente = no se puede ver; null = gratis). ' +
       'Una `busqueda` vacía se ignora (mínimo 3 caracteres). Un token inválido o vencido, o un usuario que debe cambiar su contraseña, se trata como pedido anónimo. ' +
+      'Cache-Control: private, no-cache; Vary: Origin, Authorization, Cookie (la respuesta depende de la sesión). ' +
       `Máximo ${LISTADO_POR_MINUTO} pedidos por minuto por IP (429).`,
   })
   @ApiOkResponse({
@@ -244,7 +261,13 @@ export class TorneosController {
       'Edición parcial: solo se modifican los campos enviados (al menos uno; `ciudad`, `complejo` y `fechaLimitePronosticos` aceptan null para vaciarlos). ' +
       'Solo el organizador de ese torneo, o SADMIN (si no, 403). ' +
       'Responde 409 si se cambia el deporte o el formato con participantes, equipos o partidos ya cargados, o la cantidad de rondas con partidos. ' +
-      'Al cambiar la visibilidad se invalida el link de invitación vigente.',
+      '`plantillaId` cambia la plantilla y re-copia sus reglas, solo sin partidos jugados (409); la misma plantilla es un no-op y null deja el torneo sin plantilla. ' +
+      'Vale la plantilla del dueño del torneo aunque edite un SADMIN; las reglas de validación son las del alta (400 en `plantillaId`). ' +
+      'Si se cambia el deporte sin `plantillaId` y la plantilla actual es de otro deporte, responde 400 en `plantillaId`. ' +
+      'Al cambiar la visibilidad se invalida el link de invitación vigente. ' +
+      '`costoInscripcion`/`aliasTransferencia` se validan sobre el estado final (lo actual más lo enviado): van juntos y solo en privados ' +
+      '(400 "Solo para torneos privados" en cada campo enviado con valor si el torneo es o queda público). `costoInscripcion: null` pasa a gratis y vacía el alias; ' +
+      'pasar a público vacía costo, alias y link. Se pueden cambiar aunque haya participantes o partidos jugados.',
   })
   @ApiParam({
     name: 'torneoId',
@@ -268,6 +291,7 @@ export class TorneosController {
       {
         name: dto.nombre,
         sportId: dto.deporteId as typeof auth.user.id | undefined,
+        templateId: dto.plantillaId as typeof auth.user.id | null | undefined,
         roundCount: dto.cantidadRondas,
         format: dto.formato,
         visibility: dto.visibilidad,
@@ -277,6 +301,8 @@ export class TorneosController {
         tieBreakCriterion: dto.criterioDesempate,
         prizePlaces: dto.puestosConPremio,
         description: dto.descripcion,
+        entryFee: dto.costoInscripcion,
+        transferAlias: dto.aliasTransferencia,
       },
     );
     return toPublicTournament(tournament);
@@ -445,6 +471,10 @@ export class TorneosController {
 
   @Get(':torneoId/posiciones')
   @OptionalAuth()
+  // La respuesta depende de quién mira (en GET /torneos, costo y alias solo con sesión): ningún
+  // caché la reusa para otra sesión ni para un anónimo.
+  @Header('Cache-Control', 'private, no-cache')
+  @Header('Vary', 'Origin, Authorization, Cookie')
   // Ruta pública con agregación pesada: mismo límite por IP que el listado.
   @Throttle({ default: { limit: LISTADO_POR_MINUTO, ttl: 60_000 } })
   @ApiOperation({

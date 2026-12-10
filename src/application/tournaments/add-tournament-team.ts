@@ -20,8 +20,8 @@ export class AddTournamentTeam {
   async execute(actor: TournamentActor, tournamentId: UUID, rawName: string): Promise<TeamRef> {
     const tournament = await this.tournaments.findById(tournamentId);
     if (!tournament) throw new TournamentNotFoundError();
-    if (tournament.isFinished) throw new TournamentFinishedError();
     await assertCanManage(actor, tournament, this.supervisors);
+    if (tournament.isFinished) throw new TournamentFinishedError();
 
     const name = rawName.trim();
     if (!name) throwIfErrors([{ field: 'nombre', message: 'Es obligatorio' }]);

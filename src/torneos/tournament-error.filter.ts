@@ -15,11 +15,14 @@ import {
   PredictionClosedError,
   PredictionRejectedError,
   ResultNotAllowedError,
+  MatchHasPredictionsError,
   MatchNotEditableError,
   MatchNotFoundError,
+  type ConflictReason,
   NotAllowedToViewTournamentError,
   RoundNotFoundError,
   TeamAlreadyPlaysInRoundError,
+  TeamHasMatchesError,
   TeamNotFoundError,
   type MatchIssue,
   AlreadySupervisorError,
@@ -47,10 +50,14 @@ export class TournamentErrorFilter implements ExceptionFilter<TournamentApplicat
     const response = host.switchToHttp().getResponse<Response>();
     const [statusCode, name] = translate(error);
     const details = detailsOf(error);
+    const reason = reasonOf(error);
     response.status(statusCode).json({
       statusCode,
       message: error.message,
       error: name,
+      ...(reason ? { motivo: reason } : {}),
+      ...(error instanceof MatchHasPredictionsError ? { pronosticos: error.predictions } : {}),
+      ...(error instanceof TeamHasMatchesError ? { partidos: error.matches } : {}),
       ...(details ? { detalles: details } : {}),
     });
   }
@@ -94,6 +101,8 @@ function translate(error: TournamentApplicationError): [number, string] {
     error instanceof DuplicateTeamError ||
     error instanceof TeamAlreadyPlaysInRoundError ||
     error instanceof MatchNotEditableError ||
+    error instanceof MatchHasPredictionsError ||
+    error instanceof TeamHasMatchesError ||
     error instanceof PredictionClosedError ||
     error instanceof ResultNotAllowedError ||
     error instanceof CannotRemoveOrganizerError ||
@@ -112,6 +121,19 @@ function translate(error: TournamentApplicationError): [number, string] {
 function detailsOf(error: TournamentApplicationError): MatchIssue[] | undefined {
   if (error instanceof MatchNotFoundError || error instanceof PredictionClosedError) {
     return error.details;
+  }
+  return undefined;
+}
+
+/** `motivo` de un 409 que el front distingue (ver ConflictReason), si el error lo declara. */
+function reasonOf(error: TournamentApplicationError): ConflictReason | undefined {
+  if (
+    error instanceof MatchHasPredictionsError ||
+    error instanceof MatchNotEditableError ||
+    error instanceof TeamHasMatchesError ||
+    error instanceof TournamentFinishedError
+  ) {
+    return error.reason;
   }
   return undefined;
 }

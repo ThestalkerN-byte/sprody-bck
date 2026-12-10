@@ -86,8 +86,17 @@ describe('UpdateTournamentDto', () => {
       [],
     );
     expect(
-      await fields(UpdateTournamentDto, { plantillaId: 'x' }, true),
-    ).toEqual(['plantillaId']);
+      await fields(UpdateTournamentDto, { organizadorId: 'x' }, true),
+    ).toEqual(['organizadorId']);
+  });
+
+  it('plantillaId: acepta un UUID o null; rechaza lo demás', async () => {
+    expect(
+      await fields(UpdateTournamentDto, { plantillaId: '8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5968' }, true),
+    ).toEqual([]);
+    expect(await fields(UpdateTournamentDto, { plantillaId: null }, true)).toEqual([]);
+    expect(await fields(UpdateTournamentDto, { plantillaId: 'x' }, true)).toEqual(['plantillaId']);
+    expect(await fields(UpdateTournamentDto, { plantillaId: 5 }, true)).toEqual(['plantillaId']);
   });
 });
 
@@ -109,5 +118,50 @@ describe('nombre y descripcion: texto seguro', () => {
     expect(plainToInstance(CreateTournamentDto, { ...valid, descripcion: '   ' }).descripcion).toBeNull();
     expect(plainToInstance(UpdateTournamentDto, { descripcion: '' }).descripcion).toBeNull();
     expect(await fields(UpdateTournamentDto, { descripcion: '  ' })).toEqual([]);
+  });
+});
+
+describe('costoInscripcion y aliasTransferencia', () => {
+  const both = [CreateTournamentDto, UpdateTournamentDto] as const;
+  const base = (cls: (typeof both)[number]) => (cls === CreateTournamentDto ? valid : {});
+
+  it.each(both)('%o: acepta entero en rango, null y ausencia', async (cls) => {
+    for (const costoInscripcion of [1, 5000, 999_999_999, null, undefined]) {
+      expect(await fields(cls, { ...base(cls), costoInscripcion }, true)).toEqual([]);
+    }
+  });
+
+  it.each(both)('%o: rechaza 0, negativos, > máximo, decimales y textos', async (cls) => {
+    for (const costoInscripcion of [0, -1, 1_000_000_000, 1500.5, '5000']) {
+      expect(await fields(cls, { ...base(cls), costoInscripcion }, true)).toEqual(['costoInscripcion']);
+    }
+  });
+
+  it.each(both)('%o: alias recortado; vacío o solo espacios = null', async (cls) => {
+    expect(plainToInstance(cls, { ...base(cls), aliasTransferencia: '  mi.alias-1  ' }).aliasTransferencia).toBe(
+      'mi.alias-1',
+    );
+    expect(plainToInstance(cls, { ...base(cls), aliasTransferencia: '   ' }).aliasTransferencia).toBeNull();
+    expect(plainToInstance(cls, { ...base(cls), aliasTransferencia: '' }).aliasTransferencia).toBeNull();
+    expect(await fields(cls, { ...base(cls), aliasTransferencia: '  ' }, true)).toEqual([]);
+    expect(await fields(cls, { ...base(cls), aliasTransferencia: null }, true)).toEqual([]);
+    expect(plainToInstance(cls, { ...base(cls), aliasTransferencia: 'TORNEO.Sprody.MP' }).aliasTransferencia).toBe(
+      'TORNEO.Sprody.MP',
+    );
+  });
+
+  it.each(both)('%o: alias con formato inválido es 400 con el mensaje único', async (cls) => {
+    for (const aliasTransferencia of ['abcde', 'mi alias', 'año.torneo', 'mi_alias', '1'.repeat(21), '1'.repeat(23), 'a'.repeat(23), 5]) {
+      const errors = await validate(plainToInstance(cls, { ...base(cls), aliasTransferencia }));
+      expect(errors.map((e) => e.property)).toEqual(['aliasTransferencia']);
+    }
+    const [error] = await validate(plainToInstance(cls, { ...base(cls), aliasTransferencia: 'mi alias' }));
+    expect(Object.values(error.constraints ?? {})).toEqual([
+      'Debe ser un alias (6 a 20 letras, números, punto o guion) o un CBU/CVU de 22 dígitos',
+    ]);
+  });
+
+  it('un body de PATCH con solo costoInscripcion: null es válido', async () => {
+    expect(await fields(UpdateTournamentDto, { costoInscripcion: null }, true)).toEqual([]);
   });
 });

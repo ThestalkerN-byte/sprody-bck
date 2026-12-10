@@ -11,7 +11,7 @@ Este documento resume los endpoints agregados y lo que hay que hacer para desple
 - `401`: hace falta sesión.
 - `403`: no tenés permiso.
 - `404`: el torneo, el partido o el participante no existe. Un partido de otro torneo también da 404.
-- `409`: el estado no lo permite, por ejemplo un torneo finalizado o un plazo vencido.
+- `409`: el estado no lo permite, por ejemplo un torneo finalizado o un plazo vencido. Algunos 409 traen además `motivo` para que el front los distinga sin comparar el texto: `torneo_finalizado` (todo 409 de torneo finalizado), y en `DELETE .../partidos/:partidoId` también `partido_jugado` y `con_pronosticos` (este último con `pronosticos: N`).
 - `429`: se superó el límite de pedidos.
 
 ---
@@ -32,9 +32,25 @@ Devuelve la grilla de torneos para "Explorar" y "Mis Torneos". Se puede llamar s
 | `todos` | `true` \| `false` | | Solo SADMIN: sin sesión da 401 y con otro rol da 403. Devuelve la tarjeta completa de todos los torneos. No se puede combinar con `soloMisTorneos` (400). |
 
 - Los torneos privados en los que no sos miembro se muestran como **tarjeta reducida**: `id`, `nombre`, `deporteId`, `deporteNombre`, `visibilidad` y `cantidadParticipantes`. Para entrar hay que pedir ingreso.
-- La tarjeta completa suma `descripcion`, `deporteNombre`, `cantidadParticipantes` y `estado`.
+- La tarjeta completa suma `descripcion`, `deporteNombre`, `cantidadParticipantes`, `estado`, `costoInscripcion` y `aliasTransferencia`.
+- **Costo y alias de inscripción** (ver sección 7): quién los ve.
+
+  | Lector | Público | Privado del que no es miembro | Privado del que es miembro |
+  |---|---|---|---|
+  | Sin sesión (o token inválido / vencido, o cambio de contraseña pendiente) | completa, `null`/`null` | reducida **sin** las dos claves | — |
+  | Con sesión, cualquier rol (JUGADOR, ADMIN, SUPERVISOR, SADMIN sin `todos`) | completa, `null`/`null` | reducida **con** `costoInscripcion` y `aliasTransferencia` | — |
+  | Organizador, supervisor o participante del torneo | completa | — | completa con los dos |
+  | SADMIN con `todos=true` | completa | completa | completa |
+
+  Clave **ausente** = no se puede ver; `null` = gratis. Ejemplo de tarjeta reducida con sesión:
+  ```json
+  { "id": "…", "nombre": "Copa Amigos", "deporteId": "…", "deporteNombre": "Fútbol",
+    "visibilidad": "privado", "cantidadParticipantes": 8,
+    "costoInscripcion": 5000, "aliasTransferencia": "torneo.sprody.mp" }
+  ```
 - Orden: del más nuevo al más viejo.
 - Límite: 60 pedidos por minuto por IP.
+- Caché: `Cache-Control: private, no-cache` y `Vary: Origin, Authorization, Cookie`. La respuesta depende de la sesión (con sesión la tarjeta reducida trae el alias): ningún proxy la guarda y el navegador revalida siempre, así que la de un usuario logueado no se le muestra a un anónimo en el mismo navegador. Lo mismo en las otras rutas que se pueden llamar con o sin sesión (posiciones, equipos y fixture).
 
 ### `GET /torneos/:torneoId/posiciones`
 Devuelve la tabla de posiciones.
@@ -62,10 +78,15 @@ Devuelve la tabla de posiciones.
 | Método | Ruta | Quién | Qué hace |
 |---|---|---|---|
 | POST | `/torneos/:torneoId/equipos` | Gestores | Agrega un equipo al torneo. Body: `{ nombre }`. |
+| DELETE | `/torneos/:torneoId/equipos/:equipoId` | Gestores | Quita un equipo del torneo (204). Si juega algún partido: 409 `{ motivo: "equipo_con_partidos", partidos: N }`; hay que eliminar o editar esos partidos antes. Torneo finalizado: 409 `torneo_finalizado`. |
 | GET | `/torneos/:torneoId/equipos` | Gestores | Lista los equipos del torneo. Son los ids que se usan para crear partidos. |
 | POST | `/torneos/:torneoId/rondas/:numero/partidos` | Gestores | Crea un partido. Body: `{ localId, visitanteId, fecha? }`. Un equipo no puede jugar dos veces en la misma ronda (409). |
 | PATCH | `/torneos/:torneoId/partidos/:partidoId` | Gestores | Edita la fecha o los equipos. Solo se puede si el partido está pendiente y no tiene pronósticos; si no, 409. |
 | GET | `/torneos/:torneoId/partidos?jornada=N` | Los mismos que pueden ver las posiciones | Devuelve todos los partidos de la jornada. `meta` trae `jornada`, `totalJornadas` y `jornadas[]` para armar el selector ◀ Fecha N ▶. Sin `jornada` devuelve la primera fecha con partidos pendientes. |
+| DELETE | `/torneos/:torneoId/partidos/:partidoId?borrarPronosticos=` | Gestores | Elimina un partido pendiente. Con pronósticos responde 409 (`motivo: "con_pronosticos"`, `pronosticos: N`) salvo `borrarPronosticos=true`, que los borra y recalcula posiciones. Jugado (`partido_jugado`) o torneo finalizado (`torneo_finalizado`): 409. 204 sin cuerpo. |
+
+- La fecha no se borra aunque quede sin partidos: `meta.jornadas` la sigue listando con `partidos: 0` y se le pueden volver a agregar partidos.
+- Cada eliminación queda en el log del servidor como una línea JSON `partido_eliminado` (torneo, partido, fecha, equipos, pronósticos borrados, quién y cuándo).
 
 ### Pronósticos
 
@@ -191,12 +212,104 @@ Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) n
 
 ---
 
-## 6. Cambios en endpoints existentes
+## 6. Catálogo de deportes y plantillas de puntuación
+
+> **Todavía no está en `production` ni en `stage`:** se despliega junto con el front adaptado (ver "Despliegue"). Cambio de openspec: `catalogo-deportes-plantillas`.
+
+Cada plantilla pertenece a **un deporte** y es **del sistema** (la ve y la usa cualquier organizador) o **personalizada** de un organizador (solo la ve y la usa ese organizador). Por defecto cada deporte trae dos plantillas del sistema: **Clásica** (3 puntos por resultado exacto, 1 por acertar ganador o empate) y **Exacta** (5 y 1). El ABM de plantillas personalizadas llega en un cambio siguiente (`plantillas-personalizadas`).
+
+### `GET /deportes`
+Pública (no requiere sesión). Deportes activos, ordenados por nombre, sin paginado.
+
+- **Respuesta:** `[{ id, nombre, tipoMarcador }]`, con `tipoMarcador` = `goles` | `puntos` | `sets`.
+- **Límite:** 60 pedidos por minuto por IP (429).
+- **Cache:** `Cache-Control: public, max-age=300`.
+
+### `GET /plantillas`
+Solo ADMIN y SADMIN (401 sin sesión, 403 para JUGADOR o SUPERVISOR). Plantillas activas de deportes activos, sin paginado.
+
+| Query | Tipo | Notas |
+|---|---|---|
+| `deporteId` | uuid | Opcional. Mal formado da 400; inexistente o inactivo da `[]`. Cualquier otro parámetro da 400. |
+
+- **Respuesta:** `[{ id, deporteId, nombre, descripcion, tipo, organizadorId, reglas: { resultadoExacto, aciertoGanador } }]`. `tipo` es `sistema` o `personalizada`; `organizadorId` es `null` en las del sistema. Una regla que la plantilla no tiene vale 0.
+- **Qué ve cada uno:**
+
+  | Rol | Ve |
+  |---|---|
+  | ADMIN | Las del sistema y **sus** personalizadas. **Nunca** las personalizadas de otro organizador. |
+  | SADMIN | Todas: las del sistema y las personalizadas de cualquier organizador. |
+
+- **Orden:** por deporte, primero las del sistema y después por nombre.
+- **Límite:** 60 pedidos por minuto por usuario (429).
+- **Cache:** `Cache-Control: private, no-cache` y `Vary: Origin, Authorization, Cookie` (el `@Header` reemplaza el `Vary: Origin` de CORS, por eso se repite): la lista depende de quién la pide, así que el navegador revalida siempre (ETag) y nunca reusa la respuesta de otra sesión.
+
+### Cambios en `POST /torneos` y `PATCH /torneos/:torneoId`
+`plantillaId` tiene que ser una plantilla **activa**, **del deporte del torneo** y **del sistema o del organizador del torneo**:
+
+| Caso | Respuesta |
+|---|---|
+| Inexistente, inactiva o **personalizada de otro organizador** | 400 en `plantillaId`: "La plantilla no existe o no está disponible". Es el mismo mensaje en los tres casos, para no confirmar que existe una plantilla ajena. |
+| De otro deporte | 400 en `plantillaId`: "La plantilla no corresponde al deporte del torneo". |
+| `deporteId` inválido | 400 en `deporteId` (no se informa además "de otro deporte"). |
+
+- **El organizador es el dueño del torneo:** en el `POST`, quien lo crea; en el `PATCH`, el organizador del torneo. Si un SADMIN edita un torneo ajeno, puede elegir una plantilla del dueño del torneo pero no una suya.
+- **`PATCH` acepta `plantillaId`** (nuevo):
+  - cambia la plantilla y **re-copia sus reglas** al torneo;
+  - solo mientras **no haya partidos jugados** (409);
+  - la misma plantilla que ya tiene no hace nada (tampoco da 409);
+  - `null` deja el torneo sin plantilla y sin reglas.
+- **`PATCH` que cambia el deporte** sin mandar `plantillaId`, con la plantilla actual de otro deporte: 400 en `plantillaId` ("La plantilla del torneo es de otro deporte: elegí una del nuevo deporte"). Hay que mandar una plantilla del deporte nuevo (o `null`).
+- **Torneos existentes:** no se re-validan. Uno cuya plantilla quedó de otro deporte se sigue editando normalmente mientras no se cambie el deporte ni la plantilla; sus reglas no cambian.
+- La base valida lo mismo con un trigger (`fn_validar_torneo`).
+- **`GET /torneos`** (cambio de la revisión de seguridad): si la plantilla del torneo es **personalizada**, `plantillaId` sale en `null` para todos salvo el organizador del torneo y un SADMIN. Así otro organizador (o un participante) no ve qué plantilla propia usa ese organizador. Las del sistema se siguen mostrando.
+
+### Regla para el front: selects siempre dinámicos
+Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
+- **Deporte:** `GET /deportes`.
+- **Plantilla:** `GET /plantillas?deporteId=<deporte elegido>`. Se vuelve a pedir cada vez que cambia el deporte.
+- Se muestra `nombre` y se envía `id`. Se puede agrupar por `tipo` ("Del sistema" / "Mis plantillas") y mostrar los puntos de `reglas`.
+- **Prohibido:** ids fijos, mapas nombre → id (por ejemplo `DEPORTES_MAP`), `plantillaId` fijo, nombres hardcodeados (ni "Fútbol" ni "Clásica") y suponer cuántas opciones hay. Los ids los genera la base y **son distintos en cada ambiente**.
+- La lista puede venir **vacía** (el torneo se crea sin `plantillaId`), con **una** opción o con **muchas**. El front tiene que funcionar en los tres casos.
+- **Valor por defecto** del select de plantilla: la primera del sistema que devuelve la API (el orden lo fija el back).
+- La opción "Por fase" se saca del front: no existe como plantilla.
+
+---
+
+## 7. Cambios en endpoints existentes
 - **`POST /torneos` y `PATCH /torneos/:torneoId`:**
   - nuevo campo `descripcion`, opcional, de hasta 500 caracteres; si viene vacío se guarda como `null`;
   - `nombre` y `descripcion` rechazan caracteres de control;
   - una vez que hay partidos jugados, no se pueden cambiar las reglas ni los premios (409).
-- **Respuestas de torneo:** incluyen `estado`, que puede ser `activo` o `finalizado`.
+- **`POST /torneos` y `PATCH /torneos/:torneoId`: inscripción (costo y alias de transferencia).** Informativa: no hay seguimiento de pagos.
+  - `costoInscripcion`: `number | null`, entero de **1 a 999.999.999** (pesos, sin centavos). `null` (o no enviarlo en el alta) = gratis. `0`, negativos, decimales y textos (`"5000"`) dan 400 ("Debe ser un entero" / "Debe ser entre 1 y 999.999.999").
+  - `aliasTransferencia`: `string | null`, máximo 22 caracteres, con la regex `^(?:[A-Za-z0-9.-]{6,20}|[0-9]{22})$`: alias BCRA de 6 a 20 letras ASCII (sin `ñ` ni tildes), números, punto o guion, **o** CBU/CVU de exactamente 22 dígitos (solo formato, sin dígito verificador). Se recortan los espacios de los extremos; `""` o solo espacios = `null`. Se guarda tal cual (no se pasa a minúsculas). Error: "Debe ser un alias (6 a 20 letras, números, punto o guion) o un CBU/CVU de 22 dígitos".
+  - **Van juntos**, sobre el estado final (lo actual más lo enviado): costo sin alias → 400 en `aliasTransferencia` ("Es obligatorio si la inscripción tiene costo"); alias sin costo → 400 en `costoInscripcion` ("Es obligatorio si se indica un alias de transferencia").
+  - **Solo privados:** si el torneo es (o queda, por el mismo `PATCH`) público, 400 "Solo para torneos privados" en cada campo enviado **con valor**. Mandar `null` en un público no es error.
+  - `PATCH` con `costoInscripcion: null` pasa a gratis y **vacía también el alias** (no hace falta mandarlo; mandarlo con valor da 400). `{ "costoInscripcion": null }` solo es un body válido.
+  - Pasar de privado a público **vacía costo y alias** (igual que el link de invitación).
+  - Se pueden cambiar aunque haya participantes, equipos o partidos jugados (no hay 409 por uso).
+  - **Dos `PATCH` en paralelo:** si mientras se editaba otro `PATCH` cambió la visibilidad, el costo o el alias, responde 409 ("El torneo cambió mientras lo editabas (visibilidad o inscripción): recargalo y volvé a intentar") en vez de pisarlo con los datos viejos. Un `PATCH` que no cambia la visibilidad conserva el link de invitación vigente (no revive uno reemplazado en paralelo).
+  - Orden de errores: 401/403 de rol → 400 del DTO → 404 → 403 (no organizador ni SADMIN) → 409 (finalizado) → 400 de reglas (juntos con los de deporte y plantilla) → 409 de uso.
+  - Respuesta (201 / 200): el torneo con `costoInscripcion` y `aliasTransferencia` (`null`/`null` si es gratis o público).
+
+  | Estado actual | Body del `PATCH` | Resultado |
+  |---|---|---|
+  | privado, gratis | `{ costoInscripcion: 3000, aliasTransferencia: "a.b.c.d" }` | 200, con costo |
+  | privado, gratis | `{ costoInscripcion: 3000 }` | 400 `aliasTransferencia` |
+  | privado, gratis | `{ aliasTransferencia: "a.b.c.d" }` | 400 `costoInscripcion` |
+  | privado, 5000 | `{ costoInscripcion: 8000 }` | 200, alias igual |
+  | privado, 5000 | `{ aliasTransferencia: "nuevo.alias" }` | 200 |
+  | privado, 5000 | `{ costoInscripcion: null }` | 200, gratis, alias `null` |
+  | privado, 5000 | `{ aliasTransferencia: null }` | 400 `aliasTransferencia` |
+  | privado, 5000 | `{ costoInscripcion: null, aliasTransferencia: "x.y.z.w" }` | 400 `costoInscripcion` |
+  | privado, 5000 | `{ visibilidad: "publico" }` | 200, público, costo/alias/link `null` |
+  | privado, 5000 | `{ visibilidad: "publico", costoInscripcion: 5000 }` | 400 `costoInscripcion` "Solo para torneos privados" |
+  | privado, 5000 | `{ visibilidad: "publico", costoInscripcion: null }` (o `aliasTransferencia: null`) | 200, público y gratis |
+  | público | `{ costoInscripcion: 1000, aliasTransferencia: "a.b.c.d" }` | 400 en los dos |
+  | público | `{ visibilidad: "privado", costoInscripcion: 1000, aliasTransferencia: "a.b.c.d" }` | 200 |
+  | finalizado | cualquiera | 409 (después del 403) |
+- **Respuestas de torneo:** incluyen `estado`, que puede ser `activo` o `finalizado`, y `costoInscripcion`/`aliasTransferencia`.
 - **Supervisores (`GET`):** el email se devuelve solo a los gestores.
 - **Auth:** las contraseñas aceptan hasta 128 caracteres. Límites de pedidos por minuto:
 
@@ -209,7 +322,7 @@ Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) n
 - **Toda la API:** límite global de 120 pedidos por minuto. Cuenta **por usuario** cuando hay sesión y por IP cuando no (login, registro y listados públicos). Varios usuarios detrás de la misma IP tienen cupos separados, y cambiar de IP no reinicia el cupo de un usuario.
 - **Sin sesión en una ruta protegida:** responde 401 antes de contar el límite.
 
-## 7. Despliegue
+## 8. Despliegue
 1. Instalar las dependencias. Se agregó `@nestjs/throttler`.
 2. Correr las migraciones **en este orden y con la API detenida**:
    1. `database/migrations/2026-11-20-listar-torneos.sql`
@@ -217,9 +330,29 @@ Cada rol busca y ve cosas distintas, para que un ADMIN (cualquier organizador) n
    3. `database/migrations/2026-11-25-participantes.sql`
    4. `database/migrations/2026-11-26-solicitudes-paginado.sql`
    5. `database/migrations/2026-11-27-buscador-usuarios.sql`
-3. Variables de entorno nuevas:
+   6. `database/migrations/2026-11-28-catalogo-deportes-plantillas.sql` (catálogo, sección 6). Correrla **antes del deploy** del back. Qué hace:
+      - Agrega a `plantillas_puntuacion` el deporte (`deporte_id`, obligatorio) y el dueño (`organizador_id`; vacío = del sistema). **Todas las plantillas existentes quedan del sistema.**
+      - A cada plantilla existente le asigna el deporte de los torneos que la usan; si la usan torneos de varios deportes, el que tiene más torneos.
+      - **Aborta sin aplicar nada** si una plantilla existente no la usa ningún torneo, o si dos quedarían con el mismo nombre en un deporte. El mensaje dice cuáles: asignarles el deporte (o renombrarlas) a mano y volver a correrla.
+      - Avisa con un `NOTICE` cuántos torneos tienen una plantilla de otro deporte. No los toca.
+      - Carga por nombre Fútbol, Pádel, Básquet y Tenis, cada uno con Clásica (3/1) y Exacta (5/1). Los ids los genera la base. Volver a correrla no duplica, no reactiva lo dado de baja y no pisa puntos ni descripciones. Un deporte cargado con otro nombre (por ejemplo "Futbol" sin tilde) no se reconoce: queda junto a "Fútbol".
+   - **El front queda roto hasta adaptarse:** los UUID hardcodeados no existen en una base nueva o recién sembrada, así que `POST /torneos` responde 400. Desplegar back y front juntos.
+   7. `database/migrations/2026-11-29-inscripcion-torneo.sql` (inscripción, sección 7). Correrla **antes del deploy** del back (el back nuevo selecciona las columnas). Agrega `torneos.costo_inscripcion` y `torneos.alias_transferencia` con sus cuatro `CHECK`; los torneos existentes quedan gratis (`NULL`). Es idempotente. **El front puede salir después:** los campos son nuevos y opcionales. **Rollback:** no volver al back anterior con las columnas puestas si hay torneos con costo (el back viejo no las conoce: pasar uno de esos a público choca con `torneos_inscripcion_privado_ck` y responde 500). Primero revertir la base con el bloque "Rollback" de la cabecera de la migración (borra costos y alias cargados) y después el back.
+3. Eliminar partido (`DELETE /torneos/:torneoId/partidos/:partidoId`): sin migración. El front puede desplegarse después.
+4. Variables de entorno nuevas:
    - `DB_STATEMENT_TIMEOUT_MS`: tiempo máximo por consulta. Default 5000.
    - `TRUST_PROXY`: cantidad de saltos o IPs del proxy. Si no hay proxy, dejarla vacía. **No acepta `true`.**
 
-## 8. Pendientes de las peticiones
+## 9. Pendientes de las peticiones
 Ninguno: las 6 peticiones están implementadas.
+
+## ABM de deportes (SADMIN)
+
+Sin migración: usa la tabla `deportes` existente (baja lógica con `activo`). `GET /deportes` (público) no cambia.
+
+| Método | Ruta | Respuesta | Errores |
+|---|---|---|---|
+| GET | `/deportes/admin` | `[{ id, nombre, tipoMarcador, activo }]`, incluye bajas | 401, 403 |
+| POST | `/deportes` `{ nombre, tipoMarcador }` | 201 con el deporte | 400, 409 nombre repetido |
+| PATCH | `/deportes/:id` `{ nombre?, tipoMarcador?, activo? }` | 200 con el deporte (`activo: true` reactiva) | 400, 404, 409 nombre repetido o marcador de un deporte usado por torneos |
+| DELETE | `/deportes/:id` | 204, baja lógica idempotente | 400, 404 |
