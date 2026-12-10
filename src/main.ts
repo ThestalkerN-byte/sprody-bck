@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { TournamentErrorFilter } from './torneos/tournament-error.filter.js';
+import { CatalogErrorFilter } from './catalogo/catalog-error.filter.js';
 import { UserErrorFilter } from './usuarios/user-error.filter.js';
 import { AuthErrorFilter } from './auth/auth-error.filter.js';
 import { validationExceptionFactory } from './auth/validation-exception.js';
@@ -29,7 +30,7 @@ async function bootstrap() {
     origin: authConfig.frontendOrigin,
     credentials: true,
   });
-  app.useGlobalFilters(new AuthErrorFilter(), new TournamentErrorFilter(), new UserErrorFilter());
+  app.useGlobalFilters(new AuthErrorFilter(), new TournamentErrorFilter(), new UserErrorFilter(), new CatalogErrorFilter());
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

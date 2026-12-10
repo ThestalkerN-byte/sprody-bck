@@ -345,3 +345,14 @@ Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
 
 ## 9. Pendientes de las peticiones
 Ninguno: las 6 peticiones están implementadas.
+
+## ABM de deportes (SADMIN)
+
+Sin migración: usa la tabla `deportes` existente (baja lógica con `activo`). `GET /deportes` (público) no cambia.
+
+| Método | Ruta | Respuesta | Errores |
+|---|---|---|---|
+| GET | `/deportes/admin` | `[{ id, nombre, tipoMarcador, activo }]`, incluye bajas | 401, 403 |
+| POST | `/deportes` `{ nombre, tipoMarcador }` | 201 con el deporte | 400, 409 nombre repetido |
+| PATCH | `/deportes/:id` `{ nombre?, tipoMarcador?, activo? }` | 200 con el deporte (`activo: true` reactiva) | 400, 404, 409 nombre repetido o marcador de un deporte usado por torneos |
+| DELETE | `/deportes/:id` | 204, baja lógica idempotente | 400, 404 |
