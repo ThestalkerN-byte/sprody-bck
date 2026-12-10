@@ -33,7 +33,7 @@ describe('PgTournamentRepository.search', () => {
     db.query.mockResolvedValueOnce({ rows: [row] });
 
     const page = await r.search(
-      { text: '50%', sportId: S as never, visibility: 'privado', memberUserId: U as never, viewerUserId: U as never },
+      { text: '50%', sportId: S as never, visibility: 'privado', memberUserId: U as never, viewerUserId: U as never, city: 'Bs_As' },
       { page: 2, limit: 12 },
     );
 
@@ -44,7 +44,7 @@ describe('PgTournamentRepository.search', () => {
     expect(sql).toContain('ORDER BY t.created_at DESC, t.id DESC');
     expect(sql).toContain('LIMIT $6 OFFSET $7');
     expect(sql).not.toMatch(/token_invitacion/);
-    expect(params).toEqual([S, 'privado', '%50\\%%', U, U, 12, 12]);
+    expect(params).toEqual([S, 'privado', '%50\\%%', U, U, 12, 12, '%Bs\\_As%']);
     expect(page.total).toBe(13);
     expect(page.items[0]).toMatchObject({
       id: T,
@@ -68,7 +68,7 @@ describe('PgTournamentRepository.search', () => {
     const page = await r.search({}, { page: 1, limit: 12 });
 
     expect(db.query).toHaveBeenCalledTimes(1);
-    expect(db.query.mock.calls[0][1]).toEqual([null, null, null, null, null, 12, 0]);
+    expect(db.query.mock.calls[0][1]).toEqual([null, null, null, null, null, 12, 0, null]);
     expect(page).toEqual({ items: [], total: 0, page: 1, limit: 12 });
   });
 
@@ -78,7 +78,7 @@ describe('PgTournamentRepository.search', () => {
 
     const page = await r.search({}, { page: 5, limit: 12 });
 
-    expect(db.query.mock.calls[1][1]).toEqual([null, null, null, null, null, 1, 0]);
+    expect(db.query.mock.calls[1][1]).toEqual([null, null, null, null, null, 1, 0, null]);
     expect(page).toEqual({ items: [], total: 13, page: 5, limit: 12 });
   });
 });
