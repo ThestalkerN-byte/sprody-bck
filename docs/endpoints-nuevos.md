@@ -346,7 +346,7 @@ Los selects de **deporte** y **plantilla** se llenan **siempre** desde la API:
 ## 9. Pendientes de las peticiones
 Ninguno: las 6 peticiones están implementadas.
 
-## ABM de deportes (SADMIN)
+## ABM de deportes (ADMIN y SADMIN)
 
 Sin migración: usa la tabla `deportes` existente (baja lógica con `activo`). `GET /deportes` (público) no cambia.
 

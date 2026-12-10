@@ -16,6 +16,7 @@ export interface ListTournamentsQuery {
   page: number;
   limit: number;
   search?: string;
+  city?: string;
   sportId?: UUID;
   visibility?: TournamentVisibility;
   /** Solo torneos donde el actor es organizador, supervisor o participante. */
@@ -58,6 +59,7 @@ export class ListTournaments {
     const criteria: TournamentSearchCriteria = {
       text: text ? text : undefined,
       sportId: query.sportId,
+      city: query.city?.trim() || undefined,
       visibility: query.visibility,
       memberUserId: query.onlyMine ? actor?.userId : undefined,
       viewerUserId: actor?.userId,

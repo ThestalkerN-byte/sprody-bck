@@ -38,7 +38,8 @@ import {
  * Listado en una sola consulta (literal, sin interpolar): la página y el total con
  * `count(*) OVER()`. Parámetros: $1 deporte, $2 visibilidad, $3 patrón ILIKE ya escapado,
  * $4 usuario miembro (filtra), $5 usuario que mira (solo calcula `es_miembro`),
- * $6 LIMIT, $7 OFFSET. Un parámetro null no filtra. Nunca selecciona token_invitacion.
+ * $6 LIMIT, $7 OFFSET, $8 patrón ILIKE de ciudad (un privado reducido no la muestra, así que
+ * solo matchea públicos o torneos de los que $5 es miembro). Un parámetro null no filtra. Nunca selecciona token_invitacion.
  * `plantilla_personalizada` dice si la plantilla es de un organizador: ListTournaments oculta
  * ese id a quien no es el dueño ni SADMIN (d25).
  */
@@ -66,6 +67,11 @@ const SEARCH_SQL = `
          OR t.organizador_id = $4
          OR EXISTS (SELECT 1 FROM torneo_supervisores s WHERE s.torneo_id = t.id AND s.usuario_id = $4)
          OR EXISTS (SELECT 1 FROM torneo_participantes p WHERE p.torneo_id = t.id AND p.usuario_id = $4))
+    AND ($8::text IS NULL OR (t.ciudad ILIKE $8 ESCAPE '\\' AND (
+         t.visibilidad = 'publico'
+         OR t.organizador_id = $5
+         OR EXISTS (SELECT 1 FROM torneo_supervisores s WHERE s.torneo_id = t.id AND s.usuario_id = $5)
+         OR EXISTS (SELECT 1 FROM torneo_participantes p WHERE p.torneo_id = t.id AND p.usuario_id = $5))))
   ORDER BY t.created_at DESC, t.id DESC
   LIMIT $6 OFFSET $7`;
 
@@ -398,10 +404,12 @@ export class PgTournamentRepository extends TournamentRepository {
       criteria.memberUserId ?? null,
       criteria.viewerUserId ?? null,
     ];
+    const city = criteria.city ? containsPattern(criteria.city) : null;
     const result = await this.db.query<CardRow>(SEARCH_SQL, [
       ...filters,
       request.limit,
       offsetOf(request),
+      city,
     ]);
     let total = Number(result.rows[0]?.total ?? 0);
     if (result.rows.length === 0 && request.page > 1) {
@@ -411,6 +419,7 @@ export class PgTournamentRepository extends TournamentRepository {
         ...filters,
         1,
         0,
+        city,
       ]);
       total = Number(first.rows[0]?.total ?? 0);
     }

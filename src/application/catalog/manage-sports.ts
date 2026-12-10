@@ -4,7 +4,7 @@ import { Sport } from '../../domain/sport/sport.js';
 import { SportChanges, SportRepository } from '../../domain/sport/sport.repository.js';
 import { SportMarkerLockedError, SportNotFoundError } from './errors.js';
 
-/** Todos los deportes, incluidos los dados de baja (solo SADMIN). */
+/** Todos los deportes, incluidos los dados de baja (ADMIN y SADMIN). */
 export class ListAllSports {
   constructor(private readonly sports: SportRepository) {}
 

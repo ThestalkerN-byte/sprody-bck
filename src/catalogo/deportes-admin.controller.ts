@@ -31,10 +31,10 @@ import { SportAdminResponseDto } from './dto/sport-admin.response.dto.js';
 import { CreateSportDto, UpdateSportDto } from './dto/sport-input.dto.js';
 import { toAdminSport } from './sport.presenter.js';
 
-/** ABM del catálogo de deportes: solo SADMIN (el catálogo es compartido por todos los organizadores). */
+/** ABM del catálogo de deportes: ADMIN (organizador) y SADMIN (RF24). */
 @ApiBearerAuth()
 @ApiTags('catalogo')
-@Roles('SADMIN')
+@Roles('ADMIN')
 @Controller('deportes')
 export class DeportesAdminController {
   constructor(
@@ -48,7 +48,7 @@ export class DeportesAdminController {
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
     summary: 'Lista todos los deportes (ABM)',
-    description: 'Solo SADMIN. Incluye los dados de baja (`activo: false`). Ordenados por nombre.',
+    description: 'ADMIN y SADMIN. Incluye los dados de baja (`activo: false`). Ordenados por nombre.',
   })
   @ApiOkResponse({ type: SportAdminResponseDto, isArray: true })
   @ApiErrors(401)
@@ -59,7 +59,7 @@ export class DeportesAdminController {
   @Post()
   @ApiOperation({
     summary: 'Crea un deporte',
-    description: 'Solo SADMIN. Nace activo. 409 si ya existe uno con ese nombre (sin distinguir mayúsculas, aunque esté dado de baja).',
+    description: 'ADMIN y SADMIN. Nace activo. 409 si ya existe uno con ese nombre (sin distinguir mayúsculas, aunque esté dado de baja).',
   })
   @ApiCreatedResponse({ type: SportAdminResponseDto })
   @ApiErrors(400, 401, 409)
@@ -72,7 +72,7 @@ export class DeportesAdminController {
   @ApiOperation({
     summary: 'Edita un deporte',
     description:
-      'Solo SADMIN. Parcial: `nombre`, `tipoMarcador`, `activo` (true reactiva una baja). ' +
+      'ADMIN y SADMIN. Parcial: `nombre`, `tipoMarcador`, `activo` (true reactiva una baja). ' +
       '409 si el nombre ya existe o si se cambia el tipo de marcador de un deporte que ya usan torneos.',
   })
   @ApiOkResponse({ type: SportAdminResponseDto })
@@ -91,7 +91,7 @@ export class DeportesAdminController {
   @ApiOperation({
     summary: 'Da de baja un deporte',
     description:
-      'Solo SADMIN. Baja lógica (`activo = false`): deja de listarse en GET /deportes y no se puede elegir ' +
+      'ADMIN y SADMIN. Baja lógica (`activo = false`): deja de listarse en GET /deportes y no se puede elegir ' +
       'en torneos nuevos; los torneos existentes lo conservan. Idempotente. Se reactiva con PATCH `activo: true`.',
   })
   @ApiNoContentResponse({ description: 'Dado de baja' })
