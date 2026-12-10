@@ -12,8 +12,8 @@ const ID = '55555555-5555-4555-8555-555555555555';
 const voley = new Sport(ID as never, 'Vóley', 'sets', true);
 
 describe('DeportesAdminController', () => {
-  it('exige SADMIN y no es pública', () => {
-    expect(Reflect.getMetadata(ROLES_KEY, DeportesAdminController)).toEqual(['SADMIN']);
+  it('exige ADMIN (SADMIN pasa) y no es pública', () => {
+    expect(Reflect.getMetadata(ROLES_KEY, DeportesAdminController)).toEqual(['ADMIN']);
     expect(Reflect.getMetadata(IS_PUBLIC_KEY, DeportesAdminController)).toBeUndefined();
   });
 

@@ -11,6 +11,8 @@ export interface TournamentSearchCriteria {
   /** Texto a buscar en nombre o descripción (literal, sin comodines). */
   text?: string;
   sportId?: UUID;
+  /** Ciudad (contiene, literal). Solo matchea públicos o torneos de los que el que mira es miembro. */
+  city?: string;
   visibility?: TournamentVisibility;
   /** Solo torneos donde este usuario es organizador, supervisor o participante. */
   memberUserId?: UUID;

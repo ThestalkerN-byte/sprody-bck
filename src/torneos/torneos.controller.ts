@@ -191,6 +191,7 @@ export class TorneosController {
         page: query.page,
         limit: query.limit,
         search: query.busqueda,
+        city: query.ciudad,
         sportId: query.deporteId as UUID | undefined,
         visibility: query.tipo,
         onlyMine: query.soloMisTorneos === true,

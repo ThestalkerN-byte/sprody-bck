@@ -46,6 +46,15 @@ export class ListTournamentsQueryDto {
   @MaxLength(100, { message: 'Supera el máximo de 100 caracteres' })
   busqueda?: string;
 
+  /** Filtra por ciudad (contiene, sin distinguir mayúsculas; 2 a 120 caracteres; vacío se ignora). */
+  @ApiPropertyOptional({ minLength: 2, maxLength: 120, example: 'Buenos Aires' })
+  @Transform(blankToUndefined)
+  @IsOptional()
+  @IsString({ message: 'Debe ser un texto' })
+  @MinLength(2, { message: 'Debe tener al menos 2 caracteres' })
+  @MaxLength(120, { message: 'Supera el máximo de 120 caracteres' })
+  ciudad?: string;
+
   /** Filtra por deporte. */
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
